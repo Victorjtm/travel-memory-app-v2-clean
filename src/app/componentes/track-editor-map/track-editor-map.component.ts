@@ -3820,18 +3820,27 @@ export class TrackEditorMapComponent implements OnInit, AfterViewInit, OnDestroy
         const endTime = wEnd.startTimeMs;
 
         let profile: 'walking' | 'driving' = 'walking';
-        if (endTime > startTime) {
+        // 🚶/🚗 Heurística robusta de modo de transporte:
+        // 1. Distancias cortas (< 500m): SIEMPRE a pie (walking).
+        //    Inmune a fotos seguidas (pocos segundos), jitter de GPS y peatones cruzando calzadas.
+        if (distDirect < 500) {
+          profile = 'walking';
+        } else if (distDirect >= 2500) {
+          // 2. Distancias largas (>= 2,5 km): Inequívocamente desplazamiento en vehículo
+          profile = 'driving';
+        } else if (endTime > startTime) {
+          // 3. Distancia intermedia (500m - 2500m): Evaluar velocidad sólo con ventana temporal fiable (>= 45s)
           const durationSec = (endTime - startTime) / 1000;
-          const impliedSpeedMps = distDirect / durationSec;
-          if (impliedSpeedMps <= 3.0) {
-            profile = 'walking';
-          } else if (distDirect >= 2500 || impliedSpeedMps > 4.5) {
-            profile = 'driving';
+          if (durationSec >= 45) {
+            const impliedSpeedMps = distDirect / durationSec;
+            // > 6.0 m/s (~21.6 km/h) implica desplazamiento vehicular (coche/autobús)
+            profile = impliedSpeedMps > 6.0 ? 'driving' : 'walking';
           } else {
-            profile = 'walking';
+            // Intervalo muy corto (< 45s) para recorrer más de 500m: si supera 1 km es coche, si no walking
+            profile = distDirect >= 1000 ? 'driving' : 'walking';
           }
         } else {
-          profile = distDirect >= 3500 ? 'driving' : 'walking';
+          profile = 'walking';
         }
 
         this.progresoGeneracionProbable = `Calculando tramo ${i + 1} de ${waypoints.length - 1} (${profile === 'driving' ? '🚗 Coche' : '🚶 A pie'})...`;

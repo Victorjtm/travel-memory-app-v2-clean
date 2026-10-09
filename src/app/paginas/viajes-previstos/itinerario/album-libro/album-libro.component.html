@@ -1367,6 +1367,10 @@
             <button type="button" class="btn-iniciar-grabacion-directa" (click)="iniciarGrabacionRecorridoEnDirecto()">
               <i class="fas fa-record-vinyl"></i> Grabar en directo ahora
             </button>
+            <div *ngIf="!esContextoSeguroGrabacion" class="aviso-localhost-grabacion" (click)="cambiarALocalhost($event)" title="Pulsar para abrir automáticamente en localhost">
+              <i class="fas fa-triangle-exclamation"></i>
+              <span>Chrome requiere <strong>localhost</strong> para grabar pantalla. <u>Cambiar a localhost:4200</u></span>
+            </div>
           </div>
         </div>
 

@@ -5154,21 +5154,60 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
     }
   }
 
+  get esContextoSeguroGrabacion(): boolean {
+    if (typeof window === 'undefined') return true;
+    return !!(window.isSecureContext || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+  }
+
+  cambiarALocalhost(event?: Event): void {
+    if (event) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    if (typeof window !== 'undefined') {
+      const urlActual = new URL(window.location.href);
+      urlActual.hostname = 'localhost';
+      window.location.href = urlActual.toString();
+    }
+  }
+
   async iniciarGrabacionRecorridoEnDirecto(): Promise<void> {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
-      alert('Tu navegador no tiene habilitada la grabación directa de pantalla. Te recomendamos usar Chrome, Edge o Firefox.');
+      if (typeof window !== 'undefined' && !window.isSecureContext && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+        const cambiar = confirm(
+          'Google Chrome y Edge requieren una conexión segura o estar en "localhost" para permitir la grabación de pantalla.\n\n' +
+          'Actualmente estás conectado por la IP local (' + window.location.hostname + ') sin HTTPS.\n\n' +
+          '¿Deseas cambiar a http://localhost:4200 ahora para habilitar la grabación?'
+        );
+        if (cambiar) {
+          this.cambiarALocalhost();
+        }
+        return;
+      }
+      alert('Tu navegador no tiene habilitada la grabación directa de pantalla en este contexto. Te recomendamos acceder a la app desde http://localhost:4200 o bajo HTTPS en Chrome, Edge o Firefox.');
       return;
     }
 
     try {
       this.cerrarDialogoVideo();
-      const stream = await navigator.mediaDevices.getDisplayMedia({
-        video: {
-          displaySurface: 'browser',
-          frameRate: { ideal: 60, max: 60 }
-        } as any,
-        audio: true
-      });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getDisplayMedia({
+          video: {
+            displaySurface: 'browser',
+            frameRate: { ideal: 60, max: 60 }
+          } as any,
+          audio: true
+        });
+      } catch (errConAudio) {
+        console.warn('Grabación con audio no disponible o cancelada, intentando solo vídeo:', errConAudio);
+        stream = await navigator.mediaDevices.getDisplayMedia({
+          video: {
+            displaySurface: 'browser',
+            frameRate: { ideal: 60, max: 60 }
+          } as any
+        });
+      }
 
       this.chunksGrabacionPantalla = [];
       let mimeType = 'video/webm;codecs=vp9,opus';
