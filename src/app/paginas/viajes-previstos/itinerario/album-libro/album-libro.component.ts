@@ -281,6 +281,13 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
   modoRutaImagen: boolean = localStorage.getItem('album_modo_ruta_imagen') === 'true';
 
   // ==========================================
+  // GRABACIÓN DE PANTALLA EN DIRECTO
+  // ==========================================
+  grabandoPantallaEnDirecto: boolean = false;
+  private mediaRecorderPantalla: MediaRecorder | null = null;
+  private chunksGrabacionPantalla: Blob[] = [];
+
+  // ==========================================
   // CONFIGURACIÓN MODO ZOOM CINEMÁTICO & DESACOPLE MULTIMEDIA
   // ==========================================
   modoZoomCinematico: boolean = localStorage.getItem('album_modo_zoom_cinematico') === 'true';
@@ -5147,6 +5154,87 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
     }
   }
 
+  async iniciarGrabacionRecorridoEnDirecto(): Promise<void> {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+      alert('Tu navegador no tiene habilitada la grabación directa de pantalla. Te recomendamos usar Chrome, Edge o Firefox.');
+      return;
+    }
+
+    try {
+      this.cerrarDialogoVideo();
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: {
+          displaySurface: 'browser',
+          frameRate: { ideal: 60, max: 60 }
+        } as any,
+        audio: true
+      });
+
+      this.chunksGrabacionPantalla = [];
+      let mimeType = 'video/webm;codecs=vp9,opus';
+      if (!MediaRecorder.isTypeSupported(mimeType)) {
+        mimeType = MediaRecorder.isTypeSupported('video/mp4') ? 'video/mp4' : 'video/webm';
+      }
+
+      this.mediaRecorderPantalla = new MediaRecorder(stream, { mimeType });
+      this.grabandoPantallaEnDirecto = true;
+      this.cdr.detectChanges();
+
+      this.mediaRecorderPantalla.ondataavailable = (event) => {
+        if (event.data && event.data.size > 0) {
+          this.chunksGrabacionPantalla.push(event.data);
+        }
+      };
+
+      this.mediaRecorderPantalla.onstop = () => {
+        this.grabandoPantallaEnDirecto = false;
+        try {
+          stream.getTracks().forEach(t => t.stop());
+        } catch (e) {}
+
+        if (this.chunksGrabacionPantalla.length > 0) {
+          const blob = new Blob(this.chunksGrabacionPantalla, { type: mimeType });
+          const url = URL.createObjectURL(blob);
+          const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `recorrido_${this.sanitizarNombreArchivo(this.infoViaje?.nombre || 'viaje')}_directo.${ext}`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(() => URL.revokeObjectURL(url), 30000);
+        }
+        this.cdr.detectChanges();
+      };
+
+      if (stream.getVideoTracks().length > 0) {
+        stream.getVideoTracks()[0].onended = () => {
+          if (this.grabandoPantallaEnDirecto) {
+            this.detenerGrabacionRecorridoEnDirecto();
+          }
+        };
+      }
+
+      this.mediaRecorderPantalla.start(1000);
+      this.iniciarGenerarRecorridoAnimado();
+
+    } catch (err) {
+      console.warn('Grabación en directo cancelada o no autorizada:', err);
+      this.grabandoPantallaEnDirecto = false;
+      this.cdr.detectChanges();
+    }
+  }
+
+  detenerGrabacionRecorridoEnDirecto(): void {
+    if (this.mediaRecorderPantalla && this.mediaRecorderPantalla.state !== 'inactive') {
+      try {
+        this.mediaRecorderPantalla.stop();
+      } catch (e) {}
+    }
+    this.grabandoPantallaEnDirecto = false;
+    this.cdr.detectChanges();
+  }
+
   private introModalTimestampApertura = 0;
 
   abrirIntroModal(): void {
@@ -5988,6 +6076,9 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
     this.limpiarTimerSlideshow();
     if (this.audioViaje) {
       this.audioViaje.pause();
+    }
+    if (this.grabandoPantallaEnDirecto) {
+      this.detenerGrabacionRecorridoEnDirecto();
     }
   }
 

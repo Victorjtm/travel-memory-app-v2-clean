@@ -9686,4 +9686,180 @@
   justify-content: center !important;
 }
 
+/* ============================================================ */
+/* 🎥 ESTILOS PARA GRABACIÓN DIRECTA DE PANTALLA EN TIEMPO REAL */
+/* ============================================================ */
+
+.banner-grabando-flotante {
+  position: fixed !important;
+  top: 18px !important;
+  left: 50% !important;
+  transform: translateX(-50%) !important;
+  z-index: 99999999 !important;
+  background: rgba(18, 18, 22, 0.96) !important;
+  border: 1.5px solid #e74c3c !important;
+  box-shadow: 0 8px 30px rgba(231, 76, 60, 0.5) !important;
+  backdrop-filter: blur(12px) !important;
+  padding: 8px 22px !important;
+  border-radius: 40px !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 14px !important;
+  cursor: pointer !important;
+  animation: pulseRecording 2s infinite ease-in-out !important;
+  transition: all 0.25s ease !important;
+
+  &:hover {
+    background: #000000 !important;
+    transform: translateX(-50%) scale(1.02) !important;
+    box-shadow: 0 10px 36px rgba(231, 76, 60, 0.7) !important;
+  }
+
+  .punto-rojo-animado {
+    width: 12px !important;
+    height: 12px !important;
+    border-radius: 50% !important;
+    background-color: #e74c3c !important;
+    box-shadow: 0 0 10px #e74c3c !important;
+    animation: blinkRed 1s infinite alternate !important;
+    flex-shrink: 0 !important;
+  }
+
+  .texto-grabando {
+    color: #ffffff !important;
+    font-size: 0.9rem !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.4px !important;
+  }
+
+  .btn-parar-grabacion {
+    background: #e74c3c !important;
+    color: #ffffff !important;
+    border: none !important;
+    padding: 5px 14px !important;
+    border-radius: 20px !important;
+    font-size: 0.82rem !important;
+    font-weight: 700 !important;
+    cursor: pointer !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    transition: background 0.2s ease !important;
+
+    &:hover {
+      background: #c0392b !important;
+    }
+  }
+}
+
+@keyframes blinkRed {
+  0% { opacity: 0.3; transform: scale(0.85); }
+  100% { opacity: 1; transform: scale(1.15); }
+}
+
+@keyframes pulseRecording {
+  0% { box-shadow: 0 0 0 0 rgba(231, 76, 60, 0.45); }
+  70% { box-shadow: 0 0 0 12px rgba(231, 76, 60, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(231, 76, 60, 0); }
+}
+
+.btn-grabar-pantalla-portada {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding: 10px 20px !important;
+  background: rgba(26, 26, 32, 0.9) !important;
+  color: #f1c40f !important;
+  border: 1.5px solid rgba(241, 196, 15, 0.4) !important;
+  border-radius: 30px !important;
+  font-weight: 700 !important;
+  font-size: 0.95rem !important;
+  cursor: pointer !important;
+  transition: all 0.25s ease !important;
+  backdrop-filter: blur(5px) !important;
+
+  &:hover {
+    background: rgba(241, 196, 15, 0.2) !important;
+    border-color: #f1c40f !important;
+    transform: translateY(-2px) !important;
+    box-shadow: 0 6px 18px rgba(241, 196, 15, 0.35) !important;
+  }
+}
+
+.grabacion-directa-card {
+  margin-top: 18px !important;
+  margin-bottom: 22px !important;
+  background: linear-gradient(135deg, rgba(26, 36, 50, 0.95), rgba(15, 23, 35, 0.95)) !important;
+  border: 1px solid rgba(74, 111, 165, 0.4) !important;
+  border-radius: 14px !important;
+  padding: 18px 22px !important;
+  display: flex !important;
+  gap: 18px !important;
+  align-items: center !important;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2) !important;
+
+  .card-icon-col {
+    font-size: 2.2rem !important;
+    color: #4a90e2 !important;
+    flex-shrink: 0 !important;
+  }
+
+  .card-info-col {
+    flex: 1 !important;
+
+    .card-info-title {
+      display: flex !important;
+      align-items: center !important;
+      gap: 10px !important;
+      margin-bottom: 6px !important;
+
+      strong {
+        color: #ffffff !important;
+        font-size: 1.05rem !important;
+      }
+
+      .badge-directo {
+        background: rgba(46, 204, 113, 0.2) !important;
+        color: #2ecc71 !important;
+        border: 1px solid #2ecc71 !important;
+        padding: 2px 8px !important;
+        border-radius: 12px !important;
+        font-size: 0.72rem !important;
+        font-weight: 700 !important;
+        letter-spacing: 0.5px !important;
+      }
+    }
+
+    p {
+      color: #b0bec5 !important;
+      font-size: 0.88rem !important;
+      line-height: 1.45 !important;
+      margin: 0 0 12px 0 !important;
+    }
+
+    .btn-iniciar-grabacion-directa {
+      background: linear-gradient(135deg, #e74c3c, #c0392b) !important;
+      color: #ffffff !important;
+      border: none !important;
+      padding: 9px 18px !important;
+      border-radius: 25px !important;
+      font-size: 0.92rem !important;
+      font-weight: 700 !important;
+      cursor: pointer !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      gap: 8px !important;
+      box-shadow: 0 4px 15px rgba(231, 76, 60, 0.4) !important;
+      transition: all 0.2s ease !important;
+
+      &:hover {
+        background: linear-gradient(135deg, #ff5252, #d32f2f) !important;
+        transform: translateY(-2px) !important;
+        box-shadow: 0 6px 20px rgba(231, 76, 60, 0.6) !important;
+      }
+    }
+  }
+}
+
+
 

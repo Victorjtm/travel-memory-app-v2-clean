@@ -52,13 +52,27 @@ function resolverRutaLocal(url) {
 
 function runFFmpeg(args) {
   return new Promise((resolve, reject) => {
-    execFile(FFMPEG_BIN, args, (error, stdout, stderr) => {
+    // Ampliar maxBuffer a 100MB para evitar que Node.js termine procesos de codificación extensos
+    execFile(FFMPEG_BIN, args, { maxBuffer: 100 * 1024 * 1024 }, (error, stdout, stderr) => {
       if (error) {
         return reject(new Error(`FFmpeg error: ${error.message}\n${stderr}`));
       }
       resolve();
     });
   });
+}
+
+async function finalizarMp4ConFaststart(srcPath, dstPath) {
+  try {
+    await runFFmpeg([
+      '-y', '-i', srcPath,
+      '-c', 'copy',
+      '-movflags', '+faststart',
+      dstPath
+    ]);
+  } catch (e) {
+    fs.copyFileSync(srcPath, dstPath);
+  }
 }
 
 function videoTieneAudio(filePath) {
@@ -1504,12 +1518,12 @@ async function generarPeliculaViaje(viajeId, secuencia, configuracion = {}, info
               rutaPeliculaFinal
             ]);
           } else {
-            fs.copyFileSync(peliculaConcatenada, rutaPeliculaFinal);
+            await finalizarMp4ConFaststart(peliculaConcatenada, rutaPeliculaFinal);
           }
         }
       } catch (errMusic) {
         console.warn('⚠️ [PeliculaServer] Error en mezcla de música:', errMusic.message);
-        fs.copyFileSync(peliculaConcatenada, rutaPeliculaFinal);
+        await finalizarMp4ConFaststart(peliculaConcatenada, rutaPeliculaFinal);
       }
     } else {
       console.log('ℹ️ [PeliculaServer] Música desactivada en la configuración de exportación.');
@@ -1523,7 +1537,7 @@ async function generarPeliculaViaje(viajeId, secuencia, configuracion = {}, info
           rutaPeliculaFinal
         ]);
       } else {
-        fs.copyFileSync(peliculaConcatenada, rutaPeliculaFinal);
+        await finalizarMp4ConFaststart(peliculaConcatenada, rutaPeliculaFinal);
       }
     }
 
@@ -1599,7 +1613,7 @@ async function ensamblarPeliculaConTransiciones(segmentos, tmpDir, esVintage, ou
         console.log(`🎬 [PeliculaServer] Concatenando ${subReels.length} subreels finales con demuxer directo...`);
         const concatReels = path.join(tmpDir, 'concat_subreels.txt');
         fs.writeFileSync(concatReels, subReels.map(s => `file '${s.path.replace(/\\/g, '/')}'`).join('\n'));
-        await runFFmpeg(['-y', '-f', 'concat', '-safe', '0', '-i', concatReels, '-c:v', 'copy', '-c:a', 'copy', outPath]);
+        await runFFmpeg(['-y', '-f', 'concat', '-safe', '0', '-i', concatReels, '-c:v', 'copy', '-c:a', 'copy', '-movflags', '+faststart', outPath]);
       }
     }
     console.log(`✅ [PeliculaServer] Transiciones ensambladas con éxito.`);
@@ -1607,7 +1621,7 @@ async function ensamblarPeliculaConTransiciones(segmentos, tmpDir, esVintage, ou
     console.warn(`⚠️ [PeliculaServer] Fallback a concatenación directa por error en transiciones:`, errXfade.message);
     const concatFile = path.join(tmpDir, 'concat_list_fallback.txt');
     fs.writeFileSync(concatFile, segmentos.map(s => `file '${s.path.replace(/\\/g, '/')}'`).join('\n'));
-    await runFFmpeg(['-y', '-f', 'concat', '-safe', '0', '-i', concatFile, '-c:v', 'copy', '-c:a', 'copy', outPath]);
+    await runFFmpeg(['-y', '-f', 'concat', '-safe', '0', '-i', concatFile, '-c:v', 'copy', '-c:a', 'copy', '-movflags', '+faststart', outPath]);
   }
 }
 

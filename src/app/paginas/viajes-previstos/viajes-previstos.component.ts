@@ -261,6 +261,12 @@ export class ViajesPrevistosComponent implements OnInit {
   }
 
   getDistanciaKm(viaje: any): string {
+    if (viaje.desglose_actividades && viaje.desglose_actividades.length > 0) {
+      const sumaActs = viaje.desglose_actividades.reduce((acc: number, a: any) => acc + (parseFloat(a.distanciaKm) || 0), 0);
+      if (sumaActs > 0) {
+        return Number(sumaActs).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      }
+    }
     if (viaje.total_km && viaje.total_km > 0) {
       return Number(viaje.total_km).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }

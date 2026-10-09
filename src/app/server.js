@@ -2674,212 +2674,239 @@ async function calcularEstadisticasDesdeActividades(acts) {
       healthRow = await dbQuery.get('SELECT distance_km, steps, duration_total, calories_active FROM travel_health_activity WHERE activity_id = ? ORDER BY id DESC LIMIT 1', [act.id]);
     } catch (eH) {}
 
+    // Comprobar si la actividad tiene segmentos trazados/editados en la base de datos (cruceros, rutas segmentadas)
+    const segRows = await dbQuery.all('SELECT * FROM segments WHERE actividadId = ? ORDER BY segmentOrder ASC', [act.id]);
+    let replayed = [];
+    if (segRows && segRows.length > 0) {
+      for (const seg of segRows) {
+        let pts = [];
+        try { pts = JSON.parse(seg.points_json || '[]'); } catch (e) {}
+        if (!pts || pts.length === 0) continue;
+        if (seg.source === 'original' || seg.source === 'user-append') {
+          replayed.push(...pts);
+        } else if (seg.source === 'user-prepend') {
+          replayed.unshift(...pts);
+        } else if (seg.source === 'user-override' || seg.source === 'user-insert') {
+          const idxA = resolveAnchorIdx(pts[0], replayed);
+          const idxB = resolveAnchorIdx(pts[pts.length - 1], replayed);
+          if (idxA !== -1 && idxB !== -1) {
+            replayed.splice(Math.min(idxA, idxB), Math.abs(idxB - idxA) + 1, ...pts);
+          }
+        } else if (seg.source === 'user-delete') {
+          const idxA = resolveAnchorIdx(pts[0], replayed);
+          const idxB = resolveAnchorIdx(pts[1] || pts[pts.length - 1], replayed);
+          if (idxA !== -1 && idxB !== -1) {
+            replayed.splice(Math.min(idxA, idxB), Math.abs(idxB - idxA) + 1);
+          }
+        }
+      }
+    }
+
     let distKmAct = act.distanciaKm || 0;
     let distMAct = act.distanciaMetros || Math.round(distKmAct * 1000);
     let pasosAct = act.pasosEstimados || 0;
+    const actSecs = obtenerSegundosActividad(act);
+    let modoPredominanteAct = null;
 
-    if (healthRow && healthRow.distance_km > 0) {
-      // Prioridad 1: Reloj inteligente
-      distKmAct = Number(healthRow.distance_km);
-      distMAct = Math.round(distKmAct * 1000);
-      pasosAct = healthRow.steps || pasosAct;
-      if (Math.abs((act.distanciaKm || 0) - distKmAct) > 0.05) {
+    if (replayed.length > 1) {
+      // 🌟 CASO CON SEGMENTOS: La ruta fue trazada o editada (ej. crucero en barco, traslados en coche/bus)
+      let segDistM = 0;
+      let curMode = normalizarModoTransporte(replayed[0]?.mode, act.velocidadMediaKmh);
+      let actWalkDistM = 0;
+      let actWalkSecs = 0;
+      const modosActLocal = {};
+
+      for (let i = 1; i < replayed.length; i++) {
+        const d = calcDistM(replayed[i - 1].lat, replayed[i - 1].lng, replayed[i].lat, replayed[i].lng);
+        segDistM += d;
+        let m = normalizarModoTransporte(replayed[i].mode, act.velocidadMediaKmh);
+        if (!m || m === 'none') m = curMode;
+        modosMetros[m] = (modosMetros[m] || 0) + d;
+        modosActLocal[m] = (modosActLocal[m] || 0) + d;
+
+        let dt = 0;
+        if (replayed[i - 1].time && replayed[i].time) {
+          dt = Math.max(0, (new Date(replayed[i].time).getTime() - new Date(replayed[i - 1].time).getTime()) / 1000);
+        }
+
+        const esWalk = MODE_META[m]?.esCaminar ?? (m === 'walking');
+        if (esWalk) {
+          actWalkDistM += d;
+          actWalkSecs += dt;
+        }
+        curMode = m;
+      }
+
+      // Determinar el modo predominante de esta actividad concreta
+      let maxMetersLocal = 0;
+      for (const [mKey, mVal] of Object.entries(modosActLocal)) {
+        if (mVal > maxMetersLocal) {
+          maxMetersLocal = mVal;
+          modoPredominanteAct = mKey;
+        }
+      }
+
+      distKmAct = parseFloat((segDistM / 1000).toFixed(2));
+      distMAct = Math.round(segDistM);
+
+      // Si hay registro biométrico del reloj Xiaomi para la parte a pie, respetarlo
+      if (healthRow && healthRow.steps > 0) {
+        pasosAct = healthRow.steps;
+      } else if (act.pasosEstimados > 0) {
+        pasosAct = act.pasosEstimados;
+      } else {
+        pasosAct = Math.round(actWalkDistM / 0.75);
+      }
+
+      // Sincronizar en base de datos para que la actividad refleje la distancia real de sus segmentos
+      if (Math.abs((act.distanciaKm || 0) - distKmAct) > 0.05 || (modoPredominanteAct && act.perfilTransporte !== modoPredominanteAct)) {
         act.distanciaKm = distKmAct;
         act.distanciaMetros = distMAct;
-        act.pasosEstimados = pasosAct;
+        if (modoPredominanteAct) act.perfilTransporte = modoPredominanteAct;
         try {
-          await dbQuery.run('UPDATE actividades SET distanciaKm = ?, distanciaMetros = ?, pasosEstimados = ? WHERE id = ?', [distKmAct, distMAct, pasosAct, act.id]);
-        } catch (eUpd) {}
+          await dbQuery.run('UPDATE actividades SET distanciaKm = ?, distanciaMetros = ?, perfilTransporte = ? WHERE id = ?', [distKmAct, distMAct, act.perfilTransporte, act.id]);
+        } catch (eUpdSeg) {}
       }
-    } else if (act.rutaEstadisticas) {
-      // Prioridad 2: App Móvil (estadisticas.json) si se detecta que el GPX infló la distancia por deriva
-      const statsPath = path.resolve(__dirname, 'uploads', act.rutaEstadisticas);
-      const statsPathCwd = path.resolve(process.cwd(), 'uploads', act.rutaEstadisticas);
-      const finalPath = fs.existsSync(statsPath) ? statsPath : (fs.existsSync(statsPathCwd) ? statsPathCwd : null);
-      if (finalPath) {
-        try {
-          const raw = JSON.parse(fs.readFileSync(finalPath, 'utf8'));
-          const rawAppKm = parseFloat(raw.distanciaKm || raw.distancia_km || raw.km || 0);
-          if (rawAppKm > 0 && Math.abs((act.distanciaKm || 0) - rawAppKm) > 0.4) {
-            distKmAct = rawAppKm;
-            distMAct = parseInt(raw.distanciaMetros || raw.distancia_metros) || Math.round(rawAppKm * 1000);
-            pasosAct = parseInt(raw.pasos || raw.pasos_estimados) || pasosAct;
-            act.distanciaKm = distKmAct;
-            act.distanciaMetros = distMAct;
-            act.pasosEstimados = pasosAct;
-            try {
-              await dbQuery.run('UPDATE actividades SET distanciaKm = ?, distanciaMetros = ?, pasosEstimados = ? WHERE id = ?', [distKmAct, distMAct, pasosAct, act.id]);
-            } catch (eUpd2) {}
+
+      metrosCaminando += actWalkDistM;
+      segsCaminando += (actWalkSecs > 0 ? actWalkSecs : (modoPredominanteAct === 'walking' ? actSecs : 0));
+      pasosCaminando += pasosAct;
+
+    } else {
+      // 🌟 CASO SIN SEGMENTOS: Aplicar reloj inteligente o fallback a app móvil
+      if (healthRow && healthRow.distance_km > 0) {
+        // Prioridad 1: Reloj inteligente
+        distKmAct = Number(healthRow.distance_km);
+        distMAct = Math.round(distKmAct * 1000);
+        pasosAct = healthRow.steps || pasosAct;
+        if (Math.abs((act.distanciaKm || 0) - distKmAct) > 0.05) {
+          act.distanciaKm = distKmAct;
+          act.distanciaMetros = distMAct;
+          act.pasosEstimados = pasosAct;
+          try {
+            await dbQuery.run('UPDATE actividades SET distanciaKm = ?, distanciaMetros = ?, pasosEstimados = ? WHERE id = ?', [distKmAct, distMAct, pasosAct, act.id]);
+          } catch (eUpd) {}
+        }
+      } else if (act.rutaEstadisticas) {
+        // Prioridad 2: App Móvil (estadisticas.json) si se detecta que el GPX infló la distancia por deriva
+        const statsPath = path.resolve(__dirname, 'uploads', act.rutaEstadisticas);
+        const statsPathCwd = path.resolve(process.cwd(), 'uploads', act.rutaEstadisticas);
+        const finalPath = fs.existsSync(statsPath) ? statsPath : (fs.existsSync(statsPathCwd) ? statsPathCwd : null);
+        if (finalPath) {
+          try {
+            const raw = JSON.parse(fs.readFileSync(finalPath, 'utf8'));
+            const rawAppKm = parseFloat(raw.distanciaKm || raw.distancia_km || raw.km || 0);
+            if (rawAppKm > 0 && Math.abs((act.distanciaKm || 0) - rawAppKm) > 0.4) {
+              distKmAct = rawAppKm;
+              distMAct = parseInt(raw.distanciaMetros || raw.distancia_metros) || Math.round(rawAppKm * 1000);
+              pasosAct = parseInt(raw.pasos || raw.pasos_estimados) || pasosAct;
+              act.distanciaKm = distKmAct;
+              act.distanciaMetros = distMAct;
+              act.pasosEstimados = pasosAct;
+              try {
+                await dbQuery.run('UPDATE actividades SET distanciaKm = ?, distanciaMetros = ?, pasosEstimados = ? WHERE id = ?', [distKmAct, distMAct, pasosAct, act.id]);
+              } catch (eUpd2) {}
+            }
+          } catch (eS) {}
+        }
+      }
+
+      // Intentar obtener desglose de transporte rico desde estadisticas.json si tiene datos reales (> 50m)
+      let desgloseFromStats = null;
+      if (act.rutaEstadisticas) {
+        const statsPath = path.resolve(__dirname, 'uploads', act.rutaEstadisticas);
+        const statsPathCwd = path.resolve(process.cwd(), 'uploads', act.rutaEstadisticas);
+        const finalPath = fs.existsSync(statsPath) ? statsPath : (fs.existsSync(statsPathCwd) ? statsPathCwd : null);
+        if (finalPath) {
+          try {
+            const raw = JSON.parse(fs.readFileSync(finalPath, 'utf8'));
+            const cand = (raw.desgloseTransporte && Array.isArray(raw.desgloseTransporte)) ? raw.desgloseTransporte : ((raw.desglose_transporte && Array.isArray(raw.desglose_transporte)) ? raw.desglose_transporte : null);
+            if (cand && cand.length > 0) {
+              const sumaM = cand.reduce((acc, c) => acc + (c.distanciaMetros || ((parseFloat(c.distanciaKm || c.km || 0)) * 1000) || 0), 0);
+              if (sumaM > 50) desgloseFromStats = cand;
+            }
+          } catch (e) {}
+        }
+      }
+
+      if (!desgloseFromStats && act.descripcion && act.descripcion.includes('Desglose transporte:')) {
+        const lines = act.descripcion.split('\n');
+        const parsedDesglose = [];
+        let inDesglose = false;
+        for (const line of lines) {
+          if (line.includes('Desglose transporte:')) { inDesglose = true; continue; }
+          if (inDesglose) {
+            const mMatch = line.match(/-\s*([^:]+):\s*([\d\.]+)\s*km/i);
+            if (mMatch) {
+              const rawNombre = mMatch[1].trim();
+              const dKm = parseFloat(mMatch[2]);
+              const modoKey = normalizarModoTransporte(rawNombre);
+              parsedDesglose.push({
+                tipo: modoKey,
+                nombre: rawNombre,
+                distanciaMetros: Math.round(dKm * 1000),
+                pasos: modoKey === 'walking' ? pasosAct : 0
+              });
+            }
           }
-        } catch (eS) {}
+        }
+        if (parsedDesglose.length > 0) {
+          desgloseFromStats = parsedDesglose;
+        }
+      }
+
+      if (desgloseFromStats && desgloseFromStats.length > 0) {
+        for (const item of desgloseFromStats) {
+          const itemMode = normalizarModoTransporte(item.tipo || item.id || item.nombre);
+          let itemDistM = item.distanciaMetros || (parseFloat(item.distanciaKm || item.km || 0) * 1000) || 0;
+          const itemSecs = item.duracionSegundos || item.duration || 0;
+          let itemPasos = item.pasos || 0;
+
+          if (healthRow && healthRow.distance_km > 0 && (itemMode === 'walking' || desgloseFromStats.length === 1)) {
+            itemDistM = distMAct;
+            itemPasos = pasosAct;
+          }
+
+          modosMetros[itemMode] = (modosMetros[itemMode] || 0) + itemDistM;
+          const esWalk = MODE_META[itemMode]?.esCaminar ?? (itemMode === 'walking');
+          if (esWalk) {
+            metrosCaminando += itemDistM;
+            segsCaminando += itemSecs;
+            if (itemPasos > 0) {
+              pasosCaminando += itemPasos;
+            } else if (itemDistM > 0) {
+              pasosCaminando += Math.round(itemDistM / 0.75);
+            }
+          }
+        }
+        if (pasosCaminando === 0 && pasosAct > 0 && metrosCaminando > 0) {
+          pasosCaminando = pasosAct;
+        }
+      } else {
+        const m = normalizarModoTransporte(act.perfilTransporte, act.velocidadMediaKmh);
+        modosMetros[m] = (modosMetros[m] || 0) + distMAct;
+
+        const esWalk = MODE_META[m]?.esCaminar ?? (m === 'walking' || (!act.perfilTransporte && act.velocidadMediaKmh < 12));
+        if (esWalk) {
+          metrosCaminando += distMAct;
+          segsCaminando += actSecs;
+          const ratio = distMAct > 0 ? (pasosAct || 0) / (distMAct / 1000) : 0;
+          if (pasosAct > 0 && ratio > 200 && ratio < 2500) {
+            pasosCaminando += pasosAct;
+          } else if (distMAct > 0) {
+            pasosCaminando += Math.round(distMAct / 0.75);
+          }
+        }
       }
     }
 
     totalKmSum += distKmAct;
-    const actSecs = obtenerSegundosActividad(act);
     totalSegundosSum += actSecs;
 
-    // ✨ 1. Intentar obtener desglose de transporte rico desde estadisticas.json o descripción
-    let desgloseFromStats = null;
-    if (act.rutaEstadisticas) {
-      const statsPath = path.resolve(__dirname, 'uploads', act.rutaEstadisticas);
-      const statsPathCwd = path.resolve(process.cwd(), 'uploads', act.rutaEstadisticas);
-      const finalPath = fs.existsSync(statsPath) ? statsPath : (fs.existsSync(statsPathCwd) ? statsPathCwd : null);
-      if (finalPath) {
-        try {
-          const raw = JSON.parse(fs.readFileSync(finalPath, 'utf8'));
-          if (raw.desgloseTransporte && Array.isArray(raw.desgloseTransporte) && raw.desgloseTransporte.length > 0) {
-            desgloseFromStats = raw.desgloseTransporte;
-          } else if (raw.desglose_transporte && Array.isArray(raw.desglose_transporte) && raw.desglose_transporte.length > 0) {
-            desgloseFromStats = raw.desglose_transporte;
-          }
-        } catch (e) {}
-      }
-    }
-
-    if (!desgloseFromStats && act.descripcion && act.descripcion.includes('Desglose transporte:')) {
-      const lines = act.descripcion.split('\n');
-      const parsedDesglose = [];
-      let inDesglose = false;
-      for (const line of lines) {
-        if (line.includes('Desglose transporte:')) { inDesglose = true; continue; }
-        if (inDesglose) {
-          const mMatch = line.match(/-\s*([^:]+):\s*([\d\.]+)\s*km/i);
-          if (mMatch) {
-            const rawNombre = mMatch[1].trim();
-            const dKm = parseFloat(mMatch[2]);
-            const modoKey = normalizarModoTransporte(rawNombre);
-            parsedDesglose.push({
-              tipo: modoKey,
-              nombre: rawNombre,
-              distanciaMetros: Math.round(dKm * 1000),
-              pasos: modoKey === 'walking' ? pasosAct : 0
-            });
-          }
-        }
-      }
-      if (parsedDesglose.length > 0) {
-        desgloseFromStats = parsedDesglose;
-      }
-    }
-
-    if (desgloseFromStats && desgloseFromStats.length > 0) {
-      for (const item of desgloseFromStats) {
-        const itemMode = normalizarModoTransporte(item.tipo || item.id || item.nombre);
-        let itemDistM = item.distanciaMetros || (parseFloat(item.distanciaKm || item.km || 0) * 1000) || 0;
-        const itemSecs = item.duracionSegundos || item.duration || 0;
-        let itemPasos = item.pasos || 0;
-
-        // Si la actividad fue sincronizada con el reloj y es modo caminar (o único modo), reflejar la métrica del reloj
-        if (healthRow && healthRow.distance_km > 0 && (itemMode === 'walking' || desgloseFromStats.length === 1)) {
-          itemDistM = distMAct;
-          itemPasos = pasosAct;
-        }
-
-        modosMetros[itemMode] = (modosMetros[itemMode] || 0) + itemDistM;
-        const esWalk = MODE_META[itemMode]?.esCaminar ?? (itemMode === 'walking');
-        if (esWalk) {
-          metrosCaminando += itemDistM;
-          segsCaminando += itemSecs;
-          if (itemPasos > 0) {
-            pasosCaminando += itemPasos;
-          } else if (itemDistM > 0) {
-            pasosCaminando += Math.round(itemDistM / 0.75);
-          }
-        }
-      }
-      if (pasosCaminando === 0 && pasosAct > 0 && metrosCaminando > 0) {
-        pasosCaminando = pasosAct;
-      }
-    } else {
-      const segRows = await dbQuery.all('SELECT * FROM segments WHERE actividadId = ? ORDER BY segmentOrder ASC', [act.id]);
-
-      let replayed = [];
-      if (segRows && segRows.length > 0) {
-        for (const seg of segRows) {
-          let pts = [];
-          try { pts = JSON.parse(seg.points_json || '[]'); } catch (e) {}
-          if (!pts || pts.length === 0) continue;
-          if (seg.source === 'original' || seg.source === 'user-append') {
-            replayed.push(...pts);
-          } else if (seg.source === 'user-prepend') {
-            replayed.unshift(...pts);
-          } else if (seg.source === 'user-override' || seg.source === 'user-insert') {
-            const idxA = resolveAnchorIdx(pts[0], replayed);
-            const idxB = resolveAnchorIdx(pts[pts.length - 1], replayed);
-            if (idxA !== -1 && idxB !== -1) {
-              replayed.splice(Math.min(idxA, idxB), Math.abs(idxB - idxA) + 1, ...pts);
-            }
-          } else if (seg.source === 'user-delete') {
-            const idxA = resolveAnchorIdx(pts[0], replayed);
-            const idxB = resolveAnchorIdx(pts[1] || pts[pts.length - 1], replayed);
-            if (idxA !== -1 && idxB !== -1) {
-              replayed.splice(Math.min(idxA, idxB), Math.abs(idxB - idxA) + 1);
-            }
-          }
-        }
-      }
-
-      if (replayed.length > 1) {
-        let curMode = normalizarModoTransporte(replayed[0]?.mode, act.velocidadMediaKmh);
-        let actWalkDistM = 0;
-        let actWalkSecs = 0;
-
-        for (let i = 1; i < replayed.length; i++) {
-          const d = calcDistM(replayed[i - 1].lat, replayed[i - 1].lng, replayed[i].lat, replayed[i].lng);
-          let m = normalizarModoTransporte(replayed[i].mode, act.velocidadMediaKmh);
-          if (!m || m === 'none') m = curMode;
-          modosMetros[m] = (modosMetros[m] || 0) + d;
-
-          let dt = 0;
-          if (replayed[i - 1].time && replayed[i].time) {
-            dt = Math.max(0, (new Date(replayed[i].time).getTime() - new Date(replayed[i - 1].time).getTime()) / 1000);
-          }
-
-          const esWalk = MODE_META[m]?.esCaminar ?? (m === 'walking');
-          if (esWalk) {
-            actWalkDistM += d;
-            actWalkSecs += dt;
-          }
-          curMode = m;
-        }
-
-        // Rescatar duración si no había tiempos exactos entre puntos GPS
-        const actSecsFallback = obtenerSegundosActividad(act);
-        if (actWalkSecs === 0 && actSecsFallback > 0) {
-          actWalkSecs = actSecsFallback;
-        } else if (actSecsFallback > 0 && Math.abs(actSecsFallback - actWalkSecs) > 120 && curMode === 'walking') {
-          actWalkSecs = Math.max(actWalkSecs, actSecsFallback);
-        }
-
-        metrosCaminando += actWalkDistM;
-        segsCaminando += actWalkSecs;
-        if (actWalkDistM > 0) {
-          if (curMode === 'walking' && act.pasosEstimados > 0 && (act.pasosEstimados / (actWalkDistM / 1000)) < 2500) {
-            pasosCaminando += act.pasosEstimados;
-          } else {
-            pasosCaminando += Math.round(actWalkDistM / 0.75);
-          }
-        }
-      } else {
-        // Actividad sin segmentos detallados
-        const m = normalizarModoTransporte(act.perfilTransporte, act.velocidadMediaKmh);
-        const dM = (act.distanciaMetros && act.distanciaMetros > 0) ? act.distanciaMetros : ((act.distanciaKm || 0) * 1000);
-        modosMetros[m] = (modosMetros[m] || 0) + dM;
-
-        const esWalk = MODE_META[m]?.esCaminar ?? (m === 'walking' || (!act.perfilTransporte && act.velocidadMediaKmh < 12));
-        if (esWalk) {
-          metrosCaminando += dM;
-          segsCaminando += actSecs;
-          const ratio = dM > 0 ? (act.pasosEstimados || 0) / (dM / 1000) : 0;
-          if (act.pasosEstimados > 0 && ratio > 200 && ratio < 2500) {
-            pasosCaminando += act.pasosEstimados;
-          } else if (dM > 0) {
-            pasosCaminando += Math.round(dM / 0.75);
-          }
-        }
-      }
-    }
+    // Metadatos calculados para desgloseActividades
+    act._distKmCalculado = distKmAct;
+    act._modoCalculado = modoPredominanteAct || normalizarModoTransporte(act.perfilTransporte, act.velocidadMediaKmh);
+    act._pasosCalculado = pasosAct;
   }
 
   const desgloseList = [];
@@ -2905,7 +2932,7 @@ async function calcularEstadisticasDesdeActividades(acts) {
 
   // Generar desglose detallado por Actividad individual
   const desgloseActividades = acts.map((act, idx) => {
-    const modo = normalizarModoTransporte(act.perfilTransporte, act.velocidadMediaKmh);
+    const modo = act._modoCalculado || normalizarModoTransporte(act.perfilTransporte, act.velocidadMediaKmh);
     const meta = MODE_META[modo] || { nombre: 'A pie', emoji: '🚶', icono: 'fa-solid fa-person-walking' };
     const secs = obtenerSegundosActividad(act);
     const h = Math.floor(secs / 3600);
@@ -2918,8 +2945,8 @@ async function calcularEstadisticasDesdeActividades(acts) {
       etiqueta = act.nombre;
     }
 
-    const km = act.distanciaKm !== undefined && act.distanciaKm !== null ? parseFloat(Number(act.distanciaKm).toFixed(2)) : (act.distanciaMetros ? parseFloat((act.distanciaMetros / 1000).toFixed(2)) : 0);
-    const pasos = (act.pasosEstimados && act.pasosEstimados > 0) ? act.pasosEstimados : Math.round((km * 1000) / 0.75);
+    const km = act._distKmCalculado !== undefined ? act._distKmCalculado : (act.distanciaKm !== undefined && act.distanciaKm !== null ? parseFloat(Number(act.distanciaKm).toFixed(2)) : (act.distanciaMetros ? parseFloat((act.distanciaMetros / 1000).toFixed(2)) : 0));
+    const pasos = (act._pasosCalculado && act._pasosCalculado > 0) ? act._pasosCalculado : ((act.pasosEstimados && act.pasosEstimados > 0) ? act.pasosEstimados : Math.round((km * 1000) / 0.75));
 
     return {
       id: act.id,

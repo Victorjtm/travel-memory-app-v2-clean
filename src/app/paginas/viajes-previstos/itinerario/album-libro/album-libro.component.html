@@ -4,6 +4,14 @@
 <div class="libro-container" [class.portada-abierta]="estado === 'abierto'" [class.modo-recuerdo]="modoRecuerdoActivo"
   [class.audio-bloqueado]="audioAutoplayBloqueado" role="main" aria-label="Album multimedia">
 
+  <!-- BANNER FLOTANTE DE GRABACIÓN EN VIVO (IDÉNTICO A LA PANTALLA) -->
+  <div class="banner-grabando-flotante" *ngIf="grabandoPantallaEnDirecto" (click)="detenerGrabacionRecorridoEnDirecto()"
+    title="Pulsar aquí para finalizar la grabación y descargar el archivo de vídeo">
+    <span class="punto-rojo-animado"></span>
+    <span class="texto-grabando">GRABANDO RECORRIDO EN DIRECTO (60 FPS) · Clic para finalizar y guardar</span>
+    <button type="button" class="btn-parar-grabacion"><i class="fas fa-stop"></i> Detener</button>
+  </div>
+
   <!-- ======================================================== -->
   <!-- BARRA DE HERRAMIENTAS PRINCIPAL UNIFICADA (PORTADA Y LIBRO) -->
   <!-- ======================================================== -->
@@ -358,6 +366,12 @@
             <span class="play-ring" aria-hidden="true"></span>
             <i class="fas fa-route"></i>
             <span>Generar Recorrido</span>
+          </button>
+
+          <button class="btn-grabar-pantalla-portada" type="button" (click)="iniciarGrabacionRecorridoEnDirecto()"
+            title="Grabar el recorrido exactamente como se ve en pantalla a 60 FPS con sonido y animaciones">
+            <i class="fas fa-record-vinyl"></i>
+            <span>Grabar Recorrido</span>
           </button>
 
           <button class="btn-abrir-libro-vintage" type="button" (click)="iniciarGenerarRecorridoAnimado($event)">
@@ -1337,6 +1351,23 @@
         <div class="alerta-rutas-listas" *ngIf="animacionesRutaPendientes.length === 0 && animacionesRutaTotales.length > 0">
           <i class="fas fa-check-circle"></i>
           <span>Todas las animaciones de ruta ({{ animacionesRutaTotales.length }}) están listas en MP4 fluido a 60 FPS.</span>
+        </div>
+
+        <!-- OPCIÓN ESPECIAL: GRABACIÓN DIRECTA DE LA PANTALLA EN TIEMPO REAL -->
+        <div class="grabacion-directa-card">
+          <div class="card-icon-col">
+            <i class="fas fa-desktop"></i>
+          </div>
+          <div class="card-info-col">
+            <div class="card-info-title">
+              <strong>Grabar recorrido idéntico al pase en pantalla</strong>
+              <span class="badge-directo">60 FPS · ALTA FIDELIDAD</span>
+            </div>
+            <p>Graba directamente en tu navegador la reproducción viva del recorrido con mapas interactivos, música y volteo de páginas, sin necesidad de usar el grabador de Windows.</p>
+            <button type="button" class="btn-iniciar-grabacion-directa" (click)="iniciarGrabacionRecorridoEnDirecto()">
+              <i class="fas fa-record-vinyl"></i> Grabar en directo ahora
+            </button>
+          </div>
         </div>
 
         <!-- SELECTOR DE TIPO DE INTRODUCCIÓN PARA LA PELÍCULA -->
