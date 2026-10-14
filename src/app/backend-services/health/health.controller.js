@@ -21,6 +21,8 @@ function getDbConnection() {
         console.log('✅ HealthController conectado a viajes.db');
         _sharedDb.run("ALTER TABLE travel_health_activity ADD COLUMN tramos_data TEXT", () => {});
         _sharedDb.run("ALTER TABLE travel_health_splits ADD COLUMN tramo INTEGER DEFAULT 1", () => {});
+        _sharedDb.run("ALTER TABLE actividades ADD COLUMN distanciaGpsOriginal REAL", () => {});
+        _sharedDb.run("ALTER TABLE actividades ADD COLUMN pasosGpsOriginal INTEGER", () => {});
       }
     });
   }
@@ -507,7 +509,14 @@ class HealthController {
     const segInfo = await HealthController.detectWatchSegments(activityId);
 
     const queryAct = `
-      SELECT h.*, v.nombre as viaje_nombre, a.nombre as actividad_nombre, a.distanciaKm as actividad_distancia_gps
+      SELECT h.*, v.nombre as viaje_nombre, a.nombre as actividad_nombre, 
+             a.distanciaKm as actividad_distancia_actual,
+             a.pasosEstimados as actividad_pasos_actual,
+             a.distanciaGpsOriginal,
+             a.pasosGpsOriginal,
+             a.rutaEstadisticas,
+             a.descripcion,
+             a.perfilTransporte
       FROM travel_health_activity h
       LEFT JOIN viajes v ON h.itinerary_id = v.id
       LEFT JOIN actividades a ON h.activity_id = a.id
@@ -527,6 +536,52 @@ class HealthController {
           expected_photos_count: segInfo.count * 4,
           segments: segInfo.segments
         });
+      }
+
+      // 🔍 Determinar los valores originales reales registrados por la aplicación / GPS
+      let gpsKm = activity.distanciaGpsOriginal;
+      let gpsPasos = activity.pasosGpsOriginal;
+
+      // Si no están guardados o eran idénticos al reloj por sobreescritura previa,
+      // extraerlos de estadisticas.json o de la descripción
+      const necesitaResolucion = (!gpsKm || gpsKm <= 0 || (activity.distance_km && Number(gpsKm) === Number(activity.distance_km)));
+      if (necesitaResolucion && activity.rutaEstadisticas) {
+        const statsPath = path.resolve(__dirname, '../../../../uploads', activity.rutaEstadisticas);
+        const statsPathAlt = path.resolve(process.cwd(), 'uploads', activity.rutaEstadisticas);
+        const finalP = fs.existsSync(statsPath) ? statsPath : (fs.existsSync(statsPathAlt) ? statsPathAlt : null);
+        if (finalP) {
+          try {
+            const st = JSON.parse(fs.readFileSync(finalP, 'utf8'));
+            const stKm = parseFloat(st.distanciaKm || st.distancia_km || st.km || 0);
+            const stPasos = parseInt(st.pasos || st.pasos_estimados || 0);
+            if (stKm > 0) {
+              gpsKm = stKm;
+              if (stPasos > 0) gpsPasos = stPasos;
+            }
+          } catch(e) {}
+        }
+      }
+
+      if ((!gpsKm || gpsKm <= 0 || (activity.distance_km && Number(gpsKm) === Number(activity.distance_km))) && activity.descripcion) {
+        const mKm = activity.descripcion.match(/Distancia:\s*([\d\.]+)\s*km/i);
+        if (mKm) gpsKm = parseFloat(mKm[1]);
+        const mSt = activity.descripcion.match(/Pasos:\s*(\d+)/i);
+        if (mSt) gpsPasos = parseInt(mSt[1]);
+      }
+
+      if (!gpsKm || gpsKm <= 0) {
+        gpsKm = activity.actividad_distancia_actual || 0;
+      }
+      if (!gpsPasos || gpsPasos <= 0) {
+        gpsPasos = activity.actividad_pasos_actual || 0;
+      }
+
+      activity.actividad_distancia_gps = Number(gpsKm);
+      activity.actividad_pasos_gps = Number(gpsPasos);
+
+      // Persistir de forma permanente en la base de datos si no estaba guardado
+      if (gpsKm > 0 && (!activity.distanciaGpsOriginal || activity.distanciaGpsOriginal !== gpsKm)) {
+        db.run('UPDATE actividades SET distanciaGpsOriginal = ?, pasosGpsOriginal = ? WHERE id = ?', [gpsKm, gpsPasos, activityId], () => {});
       }
 
       if (activity.tramos_data) {
@@ -682,22 +737,61 @@ class HealthController {
    */
   static async syncActivityWithHealth(req, res) {
     const { activityId } = req.params;
+    const { source } = req.body || {}; // 'reloj' (default) o 'gps' / 'app'
     const db = getDbConnection();
+
     db.get('SELECT * FROM travel_health_activity WHERE activity_id = ? ORDER BY id DESC LIMIT 1', [activityId], (err, health) => {
       if (err) return res.status(500).json({ error: err.message });
       if (!health || !health.distance_km) {
         return res.status(404).json({ error: 'No se encontraron datos de salud registrados para esta actividad' });
       }
 
-      const distKm = Number(health.distance_km);
-      const distM = Math.round(distKm * 1000);
-      const pasos = health.steps || 0;
-      const cals = health.calories_active || health.calories_total || 0;
-
       db.get('SELECT * FROM actividades WHERE id = ?', [activityId], (actErr, act) => {
         if (actErr || !act) return res.status(404).json({ error: 'Actividad no encontrada' });
 
+        // Resolver valores originales de la aplicación / GPS para no perderlos nunca
+        let origGpsKm = act.distanciaGpsOriginal;
+        let origGpsPasos = act.pasosGpsOriginal;
+        if (!origGpsKm || origGpsKm <= 0 || (health.distance_km && Number(origGpsKm) === Number(health.distance_km))) {
+          if (act.rutaEstadisticas) {
+            const statsPath = path.resolve(__dirname, '../../../../uploads', act.rutaEstadisticas);
+            const statsPathAlt = path.resolve(process.cwd(), 'uploads', act.rutaEstadisticas);
+            const finalP = fs.existsSync(statsPath) ? statsPath : (fs.existsSync(statsPathAlt) ? statsPathAlt : null);
+            if (finalP) {
+              try {
+                const st = JSON.parse(fs.readFileSync(finalP, 'utf8'));
+                origGpsKm = parseFloat(st.distanciaKm || st.distancia_km || st.km || 0);
+                origGpsPasos = parseInt(st.pasos || st.pasos_estimados || 0);
+              } catch (e) {}
+            }
+          }
+          if ((!origGpsKm || origGpsKm <= 0) && act.descripcion) {
+            const mKm = act.descripcion.match(/Distancia:\s*([\d\.]+)\s*km/i);
+            if (mKm) origGpsKm = parseFloat(mKm[1]);
+            const mSt = act.descripcion.match(/Pasos:\s*(\d+)/i);
+            if (mSt) origGpsPasos = parseInt(mSt[1]);
+          }
+          if (!origGpsKm || origGpsKm <= 0) origGpsKm = act.distanciaKm || 0;
+          if (!origGpsPasos || origGpsPasos <= 0) origGpsPasos = act.pasosEstimados || 0;
+        }
+
+        let distKm, distM, pasos, cals;
         const durSecs = act.duracionSegundos || 1;
+
+        if (source === 'gps' || source === 'app') {
+          // 📱 Fijar métricas de la Aplicación / GPS
+          distKm = Number(origGpsKm);
+          distM = Math.round(distKm * 1000);
+          pasos = Number(origGpsPasos);
+          cals = act.calorias || 0;
+        } else {
+          // ⌚ Fijar métricas del Reloj Xiaomi (por defecto)
+          distKm = Number(health.distance_km);
+          distM = Math.round(distKm * 1000);
+          pasos = health.steps || 0;
+          cals = health.calories_active || health.calories_total || act.calorias || 0;
+        }
+
         const velMedia = parseFloat((distKm / (durSecs / 3600)).toFixed(2));
 
         db.run(
@@ -707,13 +801,15 @@ class HealthController {
             pasosEstimados = ?, 
             velocidadMediaKmh = ?,
             calorias = COALESCE(NULLIF(?, 0), calorias),
+            distanciaGpsOriginal = COALESCE(distanciaGpsOriginal, ?),
+            pasosGpsOriginal = COALESCE(pasosGpsOriginal, ?),
             fechaActualizacion = ?
           WHERE id = ?`,
-          [distKm, distM, pasos, velMedia, cals, new Date().toISOString(), activityId],
+          [distKm, distM, pasos, velMedia, cals, origGpsKm, origGpsPasos, new Date().toISOString(), activityId],
           async function (updErr) {
             if (updErr) return res.status(500).json({ error: updErr.message });
 
-            console.log(`✅ [HealthManualSync] Actividad #${activityId} fijada con métricas del reloj: ${distKm} km, ${pasos} pasos.`);
+            console.log(`✅ [HealthManualSync] Actividad #${activityId} fijada con métricas (${source || 'reloj'}): ${distKm} km, ${pasos} pasos.`);
 
             const vId = act.viajePrevistoId;
             if (vId && global.actualizarEstadisticasTotalesViaje) {
@@ -722,11 +818,14 @@ class HealthController {
 
             return res.json({
               success: true,
-              message: `Métricas del reloj aplicadas con éxito (${distKm} km, ${pasos} pasos)`,
+              source: source || 'reloj',
+              message: `Métricas aplicadas con éxito (${distKm} km, ${pasos} pasos)`,
               activityId,
               distanciaKm: distKm,
               distanciaMetros: distM,
-              pasos: pasos
+              pasos: pasos,
+              distanciaGpsOriginal: Number(origGpsKm),
+              pasosGpsOriginal: Number(origGpsPasos)
             });
           }
         );

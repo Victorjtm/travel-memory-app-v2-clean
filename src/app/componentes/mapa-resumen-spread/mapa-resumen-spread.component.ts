@@ -168,7 +168,7 @@ export class MapaResumenSpreadComponent implements OnInit, AfterViewInit, OnDest
       // 7. Marcadores destacados de Paradas Clave (o inicio/fin)
       if (this.puntosClave && this.puntosClave.length > 0) {
         this.puntosClave.forEach((p, idx) => {
-          const num = p.numero || (idx + 1);
+          const num = p.letra || (p.numero ? String(p.numero) : (idx === 0 ? 'A' : (idx === this.puntosClave!.length - 1 ? 'B' : String(idx + 1))));
           const esInicio = idx === 0;
           const esFin = idx === this.puntosClave!.length - 1;
           const color = p.color || (esInicio ? '#10B981' : (esFin ? '#EF4444' : '#00D2FF'));
@@ -176,14 +176,17 @@ export class MapaResumenSpreadComponent implements OnInit, AfterViewInit, OnDest
           const markerHtml = `
             <div class="marcador-parada-clave-leaflet">
               <div class="pin-numero" style="border: 3px solid ${color};">${num}</div>
-              <div class="badge-ciudad" style="border: 2px solid ${color};">${p.nombre.toUpperCase()}</div>
+              <div class="badge-ciudad" style="border: 2px solid ${color};">
+                <div>${p.nombre.toUpperCase()}</div>
+                ${p.subtitulo ? `<div style="font-size: 11px; color: ${idx === 0 ? '#38bdf8' : '#facc15'}; font-weight: 600; margin-top: 2px;">${p.subtitulo}</div>` : ''}
+              </div>
             </div>
           `;
           const customIcon = L.divIcon({
             className: 'divicon-parada-clave',
             html: markerHtml,
-            iconSize: [140, 52],
-            iconAnchor: [70, 26]
+            iconSize: [220, p.subtitulo ? 68 : 52],
+            iconAnchor: [110, p.subtitulo ? 34 : 26]
           });
           L.marker([p.lat, p.lng], { icon: customIcon }).addTo(this.polylineGroup!);
         });

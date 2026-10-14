@@ -3397,6 +3397,7 @@
       letter-spacing: 0.3px;
       word-spacing: 1px;
       hyphens: auto;
+      white-space: pre-line;
 
       // Primera letra capitular limpia sin separar palabras
       &::first-letter {
@@ -3411,6 +3412,71 @@
         -webkit-background-clip: text;
         -webkit-text-fill-color: transparent;
         background-clip: text;
+      }
+    }
+
+    .carta-desglose-cards {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      justify-content: center;
+      margin: 18px 0;
+      padding: 10px 0;
+
+      .carta-desglose-card {
+        background: rgba(255, 255, 255, 0.88);
+        border: 1.5px solid #d5c19d;
+        border-radius: 12px;
+        padding: 10px 16px;
+        min-width: 125px;
+        text-align: center;
+        box-shadow: 0 4px 12px rgba(90, 60, 30, 0.08);
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+
+        &:hover {
+          transform: translateY(-2px);
+          box-shadow: 0 6px 16px rgba(90, 60, 30, 0.14);
+        }
+
+        .card-emoji {
+          font-size: 1.6rem;
+          display: block;
+          margin-bottom: 2px;
+        }
+
+        .card-km {
+          font-family: 'Cinzel', serif;
+          font-size: 1.1rem;
+          color: #2b1810;
+          display: block;
+          font-weight: 700;
+        }
+
+        .card-duracion {
+          font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+          font-size: 0.85rem;
+          font-weight: 700;
+          color: #b45309;
+          display: block;
+          margin-top: 3px;
+        }
+
+        .card-nombre {
+          font-family: 'Georgia', serif;
+          font-size: 0.82rem;
+          color: #7a5a3a;
+          display: block;
+          margin-top: 2px;
+        }
+
+        .card-pasos {
+          font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+          font-size: 0.82rem;
+          font-weight: 700;
+          color: #15803d;
+          display: block;
+          margin-top: 3px;
+        }
       }
     }
 

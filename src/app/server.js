@@ -280,6 +280,8 @@ const db = new sqlite3.Database('./viajes.db', (err) => {
       if (pragmaErr) console.error('❌ Error habilitando foreign keys:', pragmaErr.message);
       else console.log('🛡️ Soporte para claves foráneas ACTIVADO (Cascading habilitado)');
     });
+    db.run("ALTER TABLE actividades ADD COLUMN distanciaGpsOriginal REAL", () => {});
+    db.run("ALTER TABLE actividades ADD COLUMN pasosGpsOriginal INTEGER", () => {});
   }
 });
 
@@ -2661,6 +2663,7 @@ async function calcularEstadisticasDesdeActividades(acts) {
   }
 
   const modosMetros = {};
+  const modosSegundos = {};
   let totalKmSum = 0;
   let totalSegundosSum = 0;
   let segsCaminando = 0;
@@ -2715,6 +2718,8 @@ async function calcularEstadisticasDesdeActividades(acts) {
       let actWalkDistM = 0;
       let actWalkSecs = 0;
       const modosActLocal = {};
+      const modosSecsLocal = {};
+      let totalSecsFromPoints = 0;
 
       for (let i = 1; i < replayed.length; i++) {
         const d = calcDistM(replayed[i - 1].lat, replayed[i - 1].lng, replayed[i].lat, replayed[i].lng);
@@ -2728,6 +2733,8 @@ async function calcularEstadisticasDesdeActividades(acts) {
         if (replayed[i - 1].time && replayed[i].time) {
           dt = Math.max(0, (new Date(replayed[i].time).getTime() - new Date(replayed[i - 1].time).getTime()) / 1000);
         }
+        modosSecsLocal[m] = (modosSecsLocal[m] || 0) + dt;
+        totalSecsFromPoints += dt;
 
         const esWalk = MODE_META[m]?.esCaminar ?? (m === 'walking');
         if (esWalk) {
@@ -2744,6 +2751,13 @@ async function calcularEstadisticasDesdeActividades(acts) {
           maxMetersLocal = mVal;
           modoPredominanteAct = mKey;
         }
+        let durModo = 0;
+        if (totalSecsFromPoints > 0 && modosSecsLocal[mKey]) {
+          durModo = modosSecsLocal[mKey];
+        } else if (actSecs > 0 && segDistM > 0) {
+          durModo = Math.round(actSecs * (mVal / segDistM));
+        }
+        modosSegundos[mKey] = (modosSegundos[mKey] || 0) + durModo;
       }
 
       distKmAct = parseFloat((segDistM / 1000).toFixed(2));
@@ -2774,17 +2788,34 @@ async function calcularEstadisticasDesdeActividades(acts) {
 
     } else {
       // 🌟 CASO SIN SEGMENTOS: Aplicar reloj inteligente o fallback a app móvil
-      if (healthRow && healthRow.distance_km > 0) {
-        // Prioridad 1: Reloj inteligente
+      // Si la actividad incluye transporte motorizado (coche, autobús, barco, tren, etc.),
+      // el reloj Xiaomi no registra vehículos (solo pasos a pie).
+      // Por tanto, solo aplicamos la distancia del reloj a actividades peatonales/caminar.
+      const perfilNorm = (act.perfilTransporte || '').toLowerCase();
+      const esTransporteMotorizado = ['car', 'driving', 'bus', 'train', 'boat', 'ferry', 'moto', 'flight'].includes(perfilNorm);
+
+      if (healthRow && healthRow.distance_km > 0 && !esTransporteMotorizado) {
+        // Prioridad 1: Reloj inteligente (para actividades a pie)
         distKmAct = Number(healthRow.distance_km);
         distMAct = Math.round(distKmAct * 1000);
         pasosAct = healthRow.steps || pasosAct;
         if (Math.abs((act.distanciaKm || 0) - distKmAct) > 0.05) {
+          const origKm = act.distanciaGpsOriginal != null ? act.distanciaGpsOriginal : act.distanciaKm;
+          const origPasos = act.pasosGpsOriginal != null ? act.pasosGpsOriginal : act.pasosEstimados;
           act.distanciaKm = distKmAct;
           act.distanciaMetros = distMAct;
           act.pasosEstimados = pasosAct;
           try {
-            await dbQuery.run('UPDATE actividades SET distanciaKm = ?, distanciaMetros = ?, pasosEstimados = ? WHERE id = ?', [distKmAct, distMAct, pasosAct, act.id]);
+            await dbQuery.run(
+              `UPDATE actividades SET 
+                distanciaKm = ?, 
+                distanciaMetros = ?, 
+                pasosEstimados = ?,
+                distanciaGpsOriginal = COALESCE(distanciaGpsOriginal, ?),
+                pasosGpsOriginal = COALESCE(pasosGpsOriginal, ?)
+              WHERE id = ?`, 
+              [distKmAct, distMAct, pasosAct, origKm, origPasos, act.id]
+            );
           } catch (eUpd) {}
         }
       } else if (act.rutaEstadisticas) {
@@ -2868,6 +2899,7 @@ async function calcularEstadisticasDesdeActividades(acts) {
           }
 
           modosMetros[itemMode] = (modosMetros[itemMode] || 0) + itemDistM;
+          modosSegundos[itemMode] = (modosSegundos[itemMode] || 0) + itemSecs;
           const esWalk = MODE_META[itemMode]?.esCaminar ?? (itemMode === 'walking');
           if (esWalk) {
             metrosCaminando += itemDistM;
@@ -2885,6 +2917,7 @@ async function calcularEstadisticasDesdeActividades(acts) {
       } else {
         const m = normalizarModoTransporte(act.perfilTransporte, act.velocidadMediaKmh);
         modosMetros[m] = (modosMetros[m] || 0) + distMAct;
+        modosSegundos[m] = (modosSegundos[m] || 0) + actSecs;
 
         const esWalk = MODE_META[m]?.esCaminar ?? (m === 'walking' || (!act.perfilTransporte && act.velocidadMediaKmh < 12));
         if (esWalk) {
@@ -2910,6 +2943,9 @@ async function calcularEstadisticasDesdeActividades(acts) {
   }
 
   const desgloseList = [];
+  const segsNoCaminando = Math.max(0, totalSegundosSum - segsCaminando);
+  const metrosNoCaminando = Math.max(0, Object.entries(modosMetros).filter(([k]) => k !== 'walking').reduce((acc, [, m]) => acc + m, 0));
+
   for (const [modeKey, meters] of Object.entries(modosMetros)) {
     const km = parseFloat((meters / 1000).toFixed(2));
     if (km > 0.05) {
@@ -2918,13 +2954,38 @@ async function calcularEstadisticasDesdeActividades(acts) {
         icono: 'fa-solid fa-route',
         emoji: '🛣️'
       };
+      const esWalk = (modeKey === 'walking' || meta.esCaminar);
+      let durSecs = 0;
+      if (esWalk) {
+        durSecs = Math.round(segsCaminando > 0 ? segsCaminando : (modosSegundos[modeKey] || 0));
+        if (durSecs === 0 && km > 0) durSecs = Math.round((km / 4.2) * 3600);
+      } else {
+        durSecs = Math.round(modosSegundos[modeKey] || 0);
+        if (durSecs === 0 && segsNoCaminando > 0 && metrosNoCaminando > 0) {
+          durSecs = Math.round(segsNoCaminando * (meters / metrosNoCaminando));
+        } else if (durSecs === 0 && km > 0) {
+          const velEstimada = modeKey === 'bus' ? 25 : (modeKey === 'driving' ? 50 : (modeKey === 'train' ? 70 : 20));
+          durSecs = Math.round((km / velEstimada) * 3600);
+        }
+      }
+
+      const h = Math.floor(durSecs / 3600);
+      const m = Math.floor((durSecs % 3600) / 60);
+      const s = durSecs % 60;
+      const durTexto = h > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`;
+      const durFormateada = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+
       desgloseList.push({
         tipo: modeKey,
         nombre: meta.nombre,
         icono: meta.icono,
         emoji: meta.emoji,
         distanciaKm: km,
-        distanciaMetros: Math.round(meters)
+        distanciaMetros: Math.round(meters),
+        duracionSegundos: durSecs,
+        duracionTexto: durTexto,
+        duracionFormateada: durFormateada,
+        pasos: esWalk ? pasosCaminando : 0
       });
     }
   }
@@ -6306,6 +6367,7 @@ app.post(['/viajes/:id/mapa-snapshot', '/api/viajes/:id/mapa-snapshot'], upload.
   const viajeId = req.params.id;
   const tipo = req.body.tipo || 'general';
   const itinerarioId = req.body.itinerarioId || '';
+  const customFileName = req.body.fileName;
 
   if (!req.file) {
     return res.status(400).json({ error: 'No se ha subido ningún archivo de imagen para el mapa' });
@@ -6314,9 +6376,12 @@ app.post(['/viajes/:id/mapa-snapshot', '/api/viajes/:id/mapa-snapshot'], upload.
   const targetDir = path.join(uploadsPath, String(viajeId));
   if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
 
-  const fileName = tipo === 'itinerario' && itinerarioId
-    ? `mapa_itinerario_${itinerarioId}.jpg`
-    : `mapa_general_${viajeId}.jpg`;
+  let fileName = `mapa_general_${viajeId}.jpg`;
+  if (customFileName && customFileName.endsWith('.jpg')) {
+    fileName = customFileName;
+  } else if (tipo === 'itinerario' && itinerarioId) {
+    fileName = `mapa_itinerario_${itinerarioId}.jpg`;
+  }
 
   const finalFilePath = path.join(targetDir, fileName);
   fs.copyFileSync(req.file.path, finalFilePath);
@@ -6331,9 +6396,15 @@ app.get(['/viajes/:id/mapa-snapshot', '/api/viajes/:id/mapa-snapshot'], async (r
   const viajeId = req.params.id;
   const tipo = req.query.tipo || 'general';
   const itinerarioId = req.query.itinerarioId || '';
-  const fileName = tipo === 'itinerario' && itinerarioId
-    ? `mapa_itinerario_${itinerarioId}.jpg`
-    : `mapa_general_${viajeId}.jpg`;
+  const customFileName = req.query.fileName;
+
+  let fileName = `mapa_general_${viajeId}.jpg`;
+  if (customFileName && customFileName.endsWith('.jpg')) {
+    fileName = customFileName;
+  } else if (tipo === 'itinerario' && itinerarioId) {
+    fileName = `mapa_itinerario_${itinerarioId}.jpg`;
+  }
+
   const finalFilePath = path.join(uploadsPath, String(viajeId), fileName);
   if (fs.existsSync(finalFilePath)) {
     res.json({ exists: true, url: `/uploads/${viajeId}/${fileName}` });
@@ -9768,8 +9839,9 @@ app.post('/import-tracking', (req, res, next) => {
           velocidadMediaKmh, velocidadMaximaKmh, velocidadMinimaKmh, 
           calorias, pasosEstimados, puntosGPS, perfilTransporte,
           rutaGpxCompleto, rutaMapaCompleto, rutaManifest, rutaEstadisticas, rutaVisualSession,
+          distanciaGpsOriginal, pasosGpsOriginal,
           fechaCreacion, fechaActualizacion) 
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           viajeId,
           itinerarioId,
@@ -9794,6 +9866,8 @@ app.post('/import-tracking', (req, res, next) => {
           rutaManifest,
           rutaEstadisticas,
           rutaVisualSession,
+          distKm,
+          pasos,
           fechaCreacionActividad,
           fechaActualizacionActividad
         ],

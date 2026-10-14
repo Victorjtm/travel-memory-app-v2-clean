@@ -8,8 +8,8 @@
   <div class="banner-grabando-flotante" *ngIf="grabandoPantallaEnDirecto" (click)="detenerGrabacionRecorridoEnDirecto()"
     title="Pulsar aquí para finalizar la grabación y descargar el archivo de vídeo">
     <span class="punto-rojo-animado"></span>
-    <span class="texto-grabando">GRABANDO RECORRIDO EN DIRECTO (60 FPS) · Clic para finalizar y guardar</span>
-    <button type="button" class="btn-parar-grabacion"><i class="fas fa-stop"></i> Detener</button>
+    <span class="texto-grabando">GRABANDO RECORRIDO ({{ tiempoGrabacionFormateado }}) · 60 FPS</span>
+    <button type="button" class="btn-parar-grabacion"><i class="fas fa-stop"></i> Detener y Descargar</button>
   </div>
 
   <!-- ======================================================== -->
@@ -724,6 +724,15 @@
                 <div class="texto-manuscrito">
                   {{ paginaActual.descripcion }}
                 </div>
+                <div class="carta-desglose-cards" *ngIf="paginaActual.desgloseTransporte && paginaActual.desgloseTransporte.length > 0">
+                  <div class="carta-desglose-card" *ngFor="let m of paginaActual.desgloseTransporte">
+                    <span class="card-emoji">{{ m.emoji || '🛣️' }}</span>
+                    <strong class="card-km">{{ (m.distanciaKm || m.km || 0) | number:'1.2-2' }} km</strong>
+                    <span class="card-duracion" *ngIf="m.duracionTexto">⏱️ {{ m.duracionTexto }}</span>
+                    <span class="card-nombre">{{ m.nombre || m.tipo }}</span>
+                    <span class="card-pasos" *ngIf="(m.tipo === 'walking' || m.nombre === 'A pie') && m.pasos">👣 {{ m.pasos | number }} pasos</span>
+                  </div>
+                </div>
                 <div class="firma-carta">
                   <em>— Tu diario de viaje —</em>
                 </div>
@@ -1128,6 +1137,15 @@
                 <div class="texto-manuscrito">
                   {{ fullscreenDescripcion }}
                 </div>
+                <div class="carta-desglose-cards" *ngIf="paginaActualData?.desgloseTransporte && paginaActualData!.desgloseTransporte!.length > 0">
+                  <div class="carta-desglose-card" *ngFor="let m of paginaActualData!.desgloseTransporte">
+                    <span class="card-emoji">{{ m.emoji || '🛣️' }}</span>
+                    <strong class="card-km">{{ (m.distanciaKm || m.km || 0) | number:'1.2-2' }} km</strong>
+                    <span class="card-duracion" *ngIf="m.duracionTexto">⏱️ {{ m.duracionTexto }}</span>
+                    <span class="card-nombre">{{ m.nombre || m.tipo }}</span>
+                    <span class="card-pasos" *ngIf="(m.tipo === 'walking' || m.nombre === 'A pie') && m.pasos">👣 {{ m.pasos | number }} pasos</span>
+                  </div>
+                </div>
                 <div class="firma-carta">
                   <em>— Tu diario de viaje —</em>
                 </div>
@@ -1332,25 +1350,10 @@
           </p>
         </div>
 
-        <!-- ALERTA DE RUTAS PENDIENTES (PRERREQUISITO ESTRICTO) -->
-        <div class="alerta-rutas-pendientes" *ngIf="animacionesRutaPendientes.length > 0">
-          <div class="alerta-header">
-            <i class="fas fa-exclamation-triangle"></i>
-            <strong>Animaciones de ruta pendientes ({{ animacionesRutaPendientes.length }} de {{ animacionesRutaTotales.length }})</strong>
-          </div>
-          <p class="alerta-desc">
-            Para la distancia mínima actual ({{ distanciaMinimaAnimacionMetros }}m), hay {{ animacionesRutaPendientes.length }} tramos sin vídeo MP4. Es obligatorio generarlos para que la película los incluya sin cortes.
-          </p>
-          <button type="button" class="btn-lote-modal" (click)="generarRutasPendientesDesdeModal()" [disabled]="generandoLoteVideos">
-            <i class="fas" [class.fa-film]="!generandoLoteVideos" [class.fa-spinner]="generandoLoteVideos" [class.fa-spin]="generandoLoteVideos"></i>
-            Generar {{ animacionesRutaPendientes.length }} animaciones MP4 pendientes
-          </button>
-        </div>
-
-        <!-- RUTAS LISTAS (BADGE VERDE) -->
-        <div class="alerta-rutas-listas" *ngIf="animacionesRutaPendientes.length === 0 && animacionesRutaTotales.length > 0">
-          <i class="fas fa-check-circle"></i>
-          <span>Todas las animaciones de ruta ({{ animacionesRutaTotales.length }}) están listas en MP4 fluido a 60 FPS.</span>
+        <!-- INFORMACIÓN: RUTAS DIBUJO ESTÁTICO -->
+        <div class="alerta-rutas-listas">
+          <i class="fas fa-map-location-dot"></i>
+          <span>Los recorridos se incluirán con el dibujo cartográfico del trazado en formato mapa, punto inicial, punto final e icono de vehículo.</span>
         </div>
 
         <!-- OPCIÓN ESPECIAL: GRABACIÓN DIRECTA DE LA PANTALLA EN TIEMPO REAL -->
@@ -1427,12 +1430,11 @@
         <!-- Opciones Principales -->
         <div class="opciones-principales">
 
-          <!-- Modo Vintage en la película -->
+          <!-- Modo Pantalla Completa 16:9 con fotos individuales -->
           <div class="config-checkbox">
-            <input type="checkbox" id="mantener-estilo" [(ngModel)]="configuracionExportacion.mantenerEstiloAlbum"
-              (ngModelChange)="configuracionExportacion.esModoVintage = configuracionExportacion.mantenerEstiloAlbum">
+            <input type="checkbox" id="mantener-estilo" [checked]="true" disabled>
             <label for="mantener-estilo">
-              <i class="fas fa-book-open"></i> Modo Álbum Vintage (libro abierto en mesa con páginas, marcos y texturas)
+              <i class="fas fa-film"></i> Secuencia cinematográfica a pantalla completa (fotos individuales una por una)
             </label>
           </div>
 
@@ -1466,10 +1468,10 @@
           </div>
 
           <div class="config-item-select">
-            <label for="tipo-mapa-export">Estilo de mapas estáticos / resumen:</label>
+            <label for="tipo-mapa-export">Estilo cartográfico de los recorridos:</label>
             <select id="tipo-mapa-export" [(ngModel)]="configuracionExportacion.tipoMapa">
+              <option value="calles">Formato Mapa Carreteras / Calles (OpenStreetMap)</option>
               <option value="satelite">Satélite (vista aérea satelital)</option>
-              <option value="calles">Callejero / Carreteras (OpenStreetMap)</option>
             </select>
           </div>
 
@@ -1494,7 +1496,7 @@
           <div class="opciones-avanzadas-contenido" *ngIf="mostrarOpcionesAvanzadas">
             <div class="aviso-tecnico">
               <i class="fas fa-route"></i>
-              Filtro de distancia en mapas animadas: tramos &gt; {{ distanciaMinimaAnimacionMetros }} metros (fiel al ajuste actual de la barra).
+              Los recorridos se renderizan automáticamente como dibujos de ruta con puntos A y B sin requerir pre-generación de vídeo.
             </div>
             <div class="aviso-tecnico">
               <i class="fas fa-info-circle"></i>
@@ -1519,13 +1521,10 @@
       </ng-container>
 
       <ng-container *ngIf="!urlVideoGenerado || progresoVideo?.fase !== 'completado'">
-        <div class="footer-msg-bloqueo" *ngIf="animacionesRutaPendientes.length > 0">
-          <i class="fas fa-lock"></i> Genera las {{ animacionesRutaPendientes.length }} rutas pendientes para activar la película
-        </div>
         <button class="btn-cancelar" (click)="cerrarDialogoVideo()" [disabled]="generandoVideo">
           Cancelar
         </button>
-        <button class="btn-generar" (click)="generarVideoViaje()" [disabled]="generandoVideo || animacionesRutaPendientes.length > 0">
+        <button class="btn-generar" (click)="generarVideoViaje()" [disabled]="generandoVideo">
           <i class="fas fa-play" *ngIf="!generandoVideo"></i>
           <i class="fas fa-spinner fa-spin" *ngIf="generandoVideo"></i>
           {{ generandoVideo ? 'Generando película...' : 'Generar vídeo' }}

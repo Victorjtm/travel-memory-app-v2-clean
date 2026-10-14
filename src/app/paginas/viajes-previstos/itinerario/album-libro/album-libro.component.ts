@@ -92,6 +92,7 @@ interface PaginaMedia {
   origenInfo?: any;
   /** Información estructurada de destino (calle, pueblo, provincia) */
   destinoInfo?: any;
+  desgloseTransporte?: any[];
 }
 
 export interface SpreadLibro {
@@ -118,6 +119,12 @@ interface InfoViaje {
   imagen?: string;
   audio?: string;
   totalKm?: number;
+  totalKmCaminando?: number;
+  totalPasosCaminando?: number;
+  totalSegundosCaminando?: number;
+  duracionTotalSegundos?: number;
+  desgloseActividades?: any[];
+  desgloseTransporte?: any[];
 }
 
 interface CoordenadaDMS {
@@ -356,8 +363,17 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
   get distanciaTotalKm(): number {
     // 1. Prioridad oficial según el contexto para sincronización canónica:
     // Si estamos a nivel de viaje completo (sin itinerario ni actividad seleccionados):
-    if (!this.contextoViaje?.actividadId && !this.contextoViaje?.itinerarioId && this.infoViaje?.totalKm && this.infoViaje.totalKm > 0) {
-      return parseFloat(Number(this.infoViaje.totalKm).toFixed(2));
+    if (!this.contextoViaje?.actividadId && !this.contextoViaje?.itinerarioId) {
+      if (this.infoViaje?.totalKm && this.infoViaje.totalKm > 0) {
+        return parseFloat(Number(this.infoViaje.totalKm).toFixed(2));
+      }
+      const matchKm = (this.infoViaje?.nombre || '').match(/([\d.,]+)\s*km\b/i);
+      if (matchKm) {
+        const val = parseFloat(matchKm[1].replace(',', '.'));
+        if (!isNaN(val) && val > 0) {
+          return val;
+        }
+      }
     }
 
     // Si estamos a nivel de itinerario específico:
@@ -553,13 +569,93 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
     return fechaStr;
   }
 
+  extraerLocalidadesRecorridasViaje(itinerarios: any[]): string[] {
+    const localidades: string[] = [];
+    const paisesYRegionesGenericas = new Set([
+      'españa', 'spain', 'francia', 'france', 'italia', 'italy', 'portugal',
+      'alemania', 'germany', 'reino unido', 'uk', 'andorra', 'suiza', 'switzerland',
+      'aragón', 'aragon', 'cataluña', 'catalunya', 'comunidad de madrid',
+      'andalucía', 'andalucia', 'castilla y león', 'castilla y leon',
+      'castilla-la mancha', 'castilla la mancha', 'comunidad valenciana',
+      'galicia', 'país vasco', 'pais vasco', 'asturias', 'cantabria',
+      'navarra', 'la rioja', 'extremadura', 'baleares', 'islas baleares',
+      'canarias', 'islas canarias', 'toscana', 'sicilia', 'provenza',
+      'destino por asignar', 'solo navegando', 'n/a', 'desconocido'
+    ]);
+
+    const limpiarToken = (token: string): string => {
+      return token
+        .replace(/[\[\]"']/g, '')
+        .replace(/\s*-\s*\d{2}\/\d{2}\/\d{4}.*$/i, '')
+        .replace(/\s*-\s*[\d.,]+\s*km$/i, '')
+        .trim();
+    };
+
+    if (itinerarios && itinerarios.length > 0) {
+      for (const it of itinerarios) {
+        if (!it.destinosPorDia) continue;
+        const raw = String(it.destinosPorDia).trim();
+        const subRutas = raw.split(/[➔\->|;]/).map((s: string) => s.trim()).filter(Boolean);
+        for (const sub of subRutas) {
+          const partes = sub.split(',').map((p: string) => limpiarToken(p)).filter(Boolean);
+          if (partes.length > 0) {
+            let ciudadCandidata = partes[0];
+            const lowerCandidata = ciudadCandidata.toLowerCase();
+
+            if (lowerCandidata.includes('marseille')) ciudadCandidata = 'Marsella';
+            else if (lowerCandidata.includes('firenze') || lowerCandidata.includes('livorno')) ciudadCandidata = 'Florencia';
+            else if (lowerCandidata.includes('cagliari')) ciudadCandidata = 'Cagliari';
+            else if (lowerCandidata.includes('il-mosta') || lowerCandidata.includes('malta')) ciudadCandidata = 'Malta';
+            else if (lowerCandidata.includes('palermo')) ciudadCandidata = 'Palermo';
+
+            if (ciudadCandidata && !paisesYRegionesGenericas.has(ciudadCandidata.toLowerCase())) {
+              if (localidades.length === 0 || localidades[localidades.length - 1].toLowerCase() !== ciudadCandidata.toLowerCase()) {
+                localidades.push(ciudadCandidata);
+              }
+            } else if (partes.length > 1) {
+              for (let i = 1; i < partes.length; i++) {
+                const alt = partes[i];
+                if (alt && !paisesYRegionesGenericas.has(alt.toLowerCase())) {
+                  if (localidades.length === 0 || localidades[localidades.length - 1].toLowerCase() !== alt.toLowerCase()) {
+                    localidades.push(alt);
+                  }
+                  break;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    if (localidades.length === 0 && this.infoViaje) {
+      const destViaje = (this.infoViaje.destino || this.infoViaje.nombre || '').split(',')[0].trim();
+      const limpio = limpiarToken(destViaje);
+      if (limpio && !paisesYRegionesGenericas.has(limpio.toLowerCase())) {
+        localidades.push(limpio);
+      }
+    }
+
+    return localidades;
+  }
+
   obtenerTituloIntroLimpio(): string {
-    const rawNombre = this.infoViaje?.nombre || this.infoViaje?.destino || 'ESPAÑA';
-    const destinoLimpio = rawNombre
-      .replace(/\s*-\s*\d{2}\/\d{2}\/\d{4}.*$/i, '')
-      .replace(/\s*-\s*[\d.,]+\s*km$/i, '')
-      .trim()
-      .toUpperCase();
+    const localidades = this.extraerLocalidadesRecorridasViaje(this.listaItinerarios || []);
+    let destinoLimpio = '';
+
+    if (localidades.length > 0) {
+      destinoLimpio = localidades.join(' ➔ ').toUpperCase();
+    } else {
+      const rawNombre = this.infoViaje?.nombre || this.infoViaje?.destino || 'MI VIAJE';
+      destinoLimpio = rawNombre
+        .replace(/\s*-\s*\d{2}\/\d{2}\/\d{4}.*$/i, '')
+        .replace(/\s*-\s*[\d.,]+\s*km$/i, '')
+        .trim()
+        .toUpperCase();
+      if (destinoLimpio === 'ESPAÑA' || !destinoLimpio) {
+        destinoLimpio = 'MI VIAJE';
+      }
+    }
 
     let fecha = '';
     if (this.infoViaje?.fechaInicio) {
@@ -2471,7 +2567,17 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
         audio: viaje.audio || '',
         totalKm: (viaje.total_km !== undefined && Number(viaje.total_km) > 0)
           ? Number(viaje.total_km)
-          : (viaje.totalKm && Number(viaje.totalKm) > 0 ? Number(viaje.totalKm) : undefined)
+          : (viaje.totalKm && Number(viaje.totalKm) > 0 ? Number(viaje.totalKm) : undefined),
+        totalKmCaminando: viaje.total_km_caminando || viaje.totalKmCaminando,
+        totalPasosCaminando: viaje.total_pasos_caminando || viaje.total_pasos || viaje.totalPasos,
+        totalSegundosCaminando: viaje.total_segundos_caminando || viaje.totalSegundosCaminando,
+        duracionTotalSegundos: viaje.duracion_total_segundos || viaje.duracionTotalSegundos,
+        desgloseActividades: typeof viaje.desglose_actividades === 'string'
+          ? (() => { try { return JSON.parse(viaje.desglose_actividades); } catch (e) { return []; } })()
+          : (viaje.desglose_actividades || viaje.desgloseActividades || []),
+        desgloseTransporte: typeof viaje.desglose_transporte === 'string'
+          ? (() => { try { return JSON.parse(viaje.desglose_transporte); } catch (e) { return []; } })()
+          : (viaje.desglose_transporte || viaje.desgloseTransporte || [])
       };
       console.log('📋 InfoViaje establecida:', this.infoViaje);
 
@@ -4563,32 +4669,94 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
           contenidoItinerarios.push(paginaDescripcion);
 
           // 2. Mapa específico del Itinerario a doble página con puntos clave y pre-renderizado instantáneo
-          const tituloMapaItin = `MAPA: ${tituloItin}`;
-          const descMapaItin = descItin;
+          let origenDireccionCompleta = '';
+          let destinoDireccionCompleta = '';
+          let origenInfo: any = null;
+          let destinoInfo: any = null;
           const puntosClaveItin: PuntoClaveMapa[] = [];
+
           if (infoItinGpx.puntos && infoItinGpx.puntos.length > 0) {
             const pt0 = infoItinGpx.puntos[0];
-            const destinosItin = (itinerarioCompleto?.destinosPorDia || '').split(',').map((s: string) => s.trim()).filter(Boolean);
-            const origenNom = destinosItin[0] || itinerario.nombre || 'Salida';
+            const ptN = infoItinGpx.puntos.length > 5 ? infoItinGpx.puntos[infoItinGpx.puntos.length - 1] : pt0;
+
+            try {
+              if (this.geocodificacionService) {
+                origenInfo = await this.geocodificacionService.obtenerInfoUbicacionPunto(pt0.lat, pt0.lng);
+              }
+            } catch (e) {
+              console.warn('⚠️ No se pudo geocodificar origen del itinerario:', e);
+            }
+
+            try {
+              if (this.geocodificacionService && infoItinGpx.puntos.length > 5) {
+                const distInicioFin = Math.hypot(pt0.lat - ptN.lat, pt0.lng - ptN.lng);
+                if (distInicioFin < 0.0002 && origenInfo) {
+                  destinoInfo = origenInfo;
+                } else {
+                  destinoInfo = await this.geocodificacionService.obtenerInfoUbicacionPunto(ptN.lat, ptN.lng);
+                }
+              } else {
+                destinoInfo = origenInfo;
+              }
+            } catch (e) {
+              console.warn('⚠️ No se pudo geocodificar destino del itinerario:', e);
+            }
+
+            // Construir componentes limpios para Punto A (Salida) con provincia y país garantizados
+            const calleA = origenInfo?.calle || origenInfo?.linea1 || 'Punto de Salida';
+            const provPaisA = [origenInfo?.pueblo, origenInfo?.provincia, origenInfo?.pais]
+              .filter(Boolean)
+              .filter((val: string, i: number, arr: string[]) => arr.indexOf(val) === i)
+              .join(', ');
+            origenDireccionCompleta = [origenInfo?.calle, origenInfo?.pueblo, origenInfo?.provincia, origenInfo?.pais]
+              .filter(Boolean)
+              .filter((val: string, i: number, arr: string[]) => arr.indexOf(val) === i)
+              .join(', ') || calleA;
+
+            // Construir componentes limpios para Punto B (Llegada) con provincia y país garantizados
+            const calleB = destinoInfo?.calle || destinoInfo?.linea1 || 'Punto de Llegada';
+            const provPaisB = [destinoInfo?.pueblo, destinoInfo?.provincia, destinoInfo?.pais]
+              .filter(Boolean)
+              .filter((val: string, i: number, arr: string[]) => arr.indexOf(val) === i)
+              .join(', ');
+            destinoDireccionCompleta = [destinoInfo?.calle, destinoInfo?.pueblo, destinoInfo?.provincia, destinoInfo?.pais]
+              .filter(Boolean)
+              .filter((val: string, i: number, arr: string[]) => arr.indexOf(val) === i)
+              .join(', ') || calleB;
+
             puntosClaveItin.push({
               numero: 1,
-              nombre: origenNom,
+              letra: 'A',
+              nombre: `SALIDA: ${calleA}`,
+              subtitulo: provPaisA,
               lat: pt0.lat,
               lng: pt0.lng,
               color: '#10b981'
             });
+
             if (infoItinGpx.puntos.length > 5) {
-              const ptN = infoItinGpx.puntos[infoItinGpx.puntos.length - 1];
-              const destNom = destinosItin.length > 1 ? destinosItin[destinosItin.length - 1] : (itinerarioCompleto?.descripcionGeneral || 'Llegada');
               puntosClaveItin.push({
                 numero: 2,
-                nombre: destNom,
+                letra: 'B',
+                nombre: `LLEGADA: ${calleB}`,
+                subtitulo: provPaisB,
                 lat: ptN.lat,
                 lng: ptN.lng,
                 color: '#ef4444'
               });
             }
           }
+
+          const localidadA = origenInfo?.pueblo || origenInfo?.provincia || '';
+          const localidadB = destinoInfo?.pueblo || destinoInfo?.provincia || '';
+          let subtituloLugares = '';
+          if (localidadA && localidadB && localidadA !== localidadB) {
+            subtituloLugares = `${localidadA} ➔ ${localidadB}`;
+          } else if (localidadA) {
+            subtituloLugares = localidadA;
+          }
+          const tituloMapaItin = subtituloLugares ? `MAPA: ${subtituloLugares.toUpperCase()} (${tituloItin})` : `MAPA: ${tituloItin}`;
+          const descMapaItin = descItin;
 
           const paginaMapaItin: PaginaMedia = {
             archivo: {} as Archivo,
@@ -4606,7 +4774,11 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
             distanciaTramoKm: infoItinGpx.distanciaKm,
             itinerarioId: itinerario.id,
             multimedia: fotosItinerario,
-            puntosClave: puntosClaveItin
+            puntosClave: puntosClaveItin,
+            origenDireccion: origenDireccionCompleta,
+            destinoDireccion: destinoDireccionCompleta,
+            origenInfo: origenInfo,
+            destinoInfo: destinoInfo
           };
           contenidoItinerarios.push(paginaMapaItin);
 
@@ -4661,18 +4833,57 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
       }
     }
 
-    // Acumular duración total y pasos de todas las actividades del viaje
+    // Acumular duración total, pasos y distancia de todas las actividades del viaje
     let duracionTotalViajeSegundos = 0;
     let pasosTotalesViaje = 0;
+    let distanciaTotalActividadesKm = 0;
     for (const [itId, acts] of actividadesPorItinerario.entries()) {
       for (const act of acts) {
-        if (act.duracionSegundos) {
-          duracionTotalViajeSegundos += Number(act.duracionSegundos);
+        const actSegs = this.obtenerSegundosDeActividad(act);
+        if (actSegs > 0) {
+          duracionTotalViajeSegundos += actSegs;
         }
         if (act.pasosEstimados) {
           pasosTotalesViaje += Number(act.pasosEstimados);
+        } else if (act.pasos) {
+          pasosTotalesViaje += Number(act.pasos);
+        }
+        if (act.distanciaKm) {
+          distanciaTotalActividadesKm += Number(act.distanciaKm);
         }
       }
+    }
+
+    // Si la duración total sigue siendo 0, aplicar ladder de rescate exhaustivo
+    if (duracionTotalViajeSegundos === 0 && this.infoViaje) {
+      if (Array.isArray(this.infoViaje.desgloseActividades) && this.infoViaje.desgloseActividades.length > 0) {
+        for (const act of this.infoViaje.desgloseActividades) {
+          const segs = this.obtenerSegundosDeActividad(act);
+          if (segs > 0) duracionTotalViajeSegundos += segs;
+        }
+      }
+      if (duracionTotalViajeSegundos === 0 && this.infoViaje.duracionTotalSegundos) {
+        duracionTotalViajeSegundos = Number(this.infoViaje.duracionTotalSegundos);
+      }
+      if (duracionTotalViajeSegundos === 0) {
+        const txt = `${this.infoViaje.descripcion || ''} ${this.infoViaje.nombre || ''}`;
+        const matchHms = txt.match(/(\d{1,2}):(\d{2}):(\d{2})/);
+        if (matchHms) {
+          duracionTotalViajeSegundos = Number(matchHms[1]) * 3600 + Number(matchHms[2]) * 60 + Number(matchHms[3]);
+        } else {
+          const matchHm = txt.match(/(\d{1,2})\s*h(?:oras?)?\s*(\d{1,2})?\s*m(?:in)?/i);
+          if (matchHm) {
+            duracionTotalViajeSegundos = Number(matchHm[1]) * 3600 + (matchHm[2] ? Number(matchHm[2]) * 60 : 0);
+          }
+        }
+      }
+      if (duracionTotalViajeSegundos === 0 && this.infoViaje.totalSegundosCaminando) {
+        duracionTotalViajeSegundos = Number(this.infoViaje.totalSegundosCaminando);
+      }
+    }
+
+    if (pasosTotalesViaje === 0 && this.infoViaje?.totalPasosCaminando) {
+      pasosTotalesViaje = Number(this.infoViaje.totalPasosCaminando);
     }
 
     // Calcular fechas y días reales de todo el conjunto de itinerarios
@@ -4686,28 +4897,110 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
     todasFechas.sort();
     const fechaMinViaje = todasFechas.length > 0 ? todasFechas[0] : (this.infoViaje?.fechaInicio || '');
     const fechaMaxViaje = todasFechas.length > 0 ? todasFechas[todasFechas.length - 1] : (this.infoViaje?.fechaFin || fechaMinViaje);
-
     let diasTotalesViaje = this.listaItinerarios.length > 0 ? this.listaItinerarios.length : 1;
     if (fechaMinViaje && fechaMaxViaje) {
       diasTotalesViaje = Math.max(diasTotalesViaje, this.calcularDiasEntreFechas(fechaMinViaje, fechaMaxViaje));
     }
 
-    // Si la carta intro tiene la descripción auto-generada de tracking importado, actualizarla con los totales reales del viaje
-    const esDescTracking = !paginaIntroViaje.descripcion ||
-      paginaIntroViaje.descripcion.includes('Tracking importado') ||
-      paginaIntroViaje.descripcion.startsWith('Tracking importado');
+    // Distancia canónica y oficial única para todo el viaje
+    const distOficialGeneral = this.distanciaTotalKm > 0
+      ? this.distanciaTotalKm
+      : (distanciaTotalActividadesKm > 0 ? distanciaTotalActividadesKm : (this.infoViaje?.totalKm || distanciaTotalViajeKm));
 
-    if (esDescTracking && distanciaTotalViajeKm > 0) {
+    // Extraer ruta unificada de todas las localidades recorridas
+    const listaLocalidades = this.extraerLocalidadesRecorridasViaje(itinerariosOrdenados);
+    const rutaLocalidadesStr = listaLocalidades.length > 0 ? listaLocalidades.join(' ➔ ') : '';
+
+    if (rutaLocalidadesStr) {
+      paginaIntroViaje.titulo = `ITINERARIO: ${rutaLocalidadesStr.toUpperCase()}`;
+    }
+
+    // Obtener o calcular desglose de transporte y movilidad de todo el viaje
+    let desgloseViaje: any[] = [];
+    if (this.infoViaje?.desgloseTransporte && Array.isArray(this.infoViaje.desgloseTransporte) && this.infoViaje.desgloseTransporte.length > 0) {
+      desgloseViaje = JSON.parse(JSON.stringify(this.infoViaje.desgloseTransporte));
+    } else {
+      desgloseViaje = this.calcularDesgloseTransporteDesdeActividades(actividadesPorItinerario, pasosTotalesViaje);
+    }
+
+    // Enriquecer exhaustivamente cada modalidad de transporte con duraciones reales y pasos solo a pie
+    if (Array.isArray(desgloseViaje) && desgloseViaje.length > 0) {
+      const walkItem = desgloseViaje.find(d => (d.tipo === 'walking' || d.nombre === 'A pie' || (d.nombre && d.nombre.toLowerCase().includes('pie'))));
+      const nonWalkItems = desgloseViaje.filter(d => !(d.tipo === 'walking' || d.nombre === 'A pie' || (d.nombre && d.nombre.toLowerCase().includes('pie'))));
+
+      // 1. Asignar tiempo y pasos a pie
+      let walkSecs = 0;
+      if (walkItem) {
+        if (walkItem.duracionSegundos && Number(walkItem.duracionSegundos) > 0) {
+          walkSecs = Number(walkItem.duracionSegundos);
+        } else if (this.infoViaje?.totalSegundosCaminando) {
+          walkSecs = Number(this.infoViaje.totalSegundosCaminando);
+        } else if (walkItem.distanciaKm) {
+          walkSecs = Math.round((Number(walkItem.distanciaKm) / 4.0) * 3600);
+        }
+        walkItem.duracionSegundos = walkSecs;
+        walkItem.duracionTexto = this.formatearDuracionCorto(walkSecs);
+        walkItem.duracionFormateada = this.formatearSegundosAHMS(walkSecs);
+        walkItem.pasos = pasosTotalesViaje > 0 ? pasosTotalesViaje : (this.infoViaje?.totalPasosCaminando || walkItem.pasos || 0);
+      }
+
+      // 2. Asignar tiempo a transportes restantes (bus, coche, tren, barco, etc.) y eliminar pasos
+      const totalNonWalkKm = nonWalkItems.reduce((acc, d) => acc + (Number(d.distanciaKm || d.km) || 0), 0);
+      const remainingSecs = Math.max(0, duracionTotalViajeSegundos - walkSecs);
+
+      for (const item of nonWalkItems) {
+        item.pasos = 0; // Pasos ÚNICAMENTE si es a pie (nunca en vehículos)
+        let itemSecs = Number(item.duracionSegundos || 0);
+        if (itemSecs <= 0) {
+          if (nonWalkItems.length === 1 && remainingSecs > 0) {
+            itemSecs = remainingSecs;
+          } else if (totalNonWalkKm > 0 && remainingSecs > 0) {
+            const ratio = (Number(item.distanciaKm || item.km) || 0) / totalNonWalkKm;
+            itemSecs = Math.round(remainingSecs * ratio);
+          } else if (item.distanciaKm) {
+            const vel = item.tipo === 'bus' ? 25 : (item.tipo === 'driving' ? 50 : 30);
+            itemSecs = Math.round((Number(item.distanciaKm) / vel) * 3600);
+          }
+        }
+        item.duracionSegundos = itemSecs;
+        item.duracionTexto = this.formatearDuracionCorto(itemSecs);
+        item.duracionFormateada = this.formatearSegundosAHMS(itemSecs);
+      }
+    }
+
+    // Actualizar la carta de introducción con el resumen oficial de kilómetros, duración y desglose
+    if (distOficialGeneral > 0) {
       const horas = Math.floor(duracionTotalViajeSegundos / 3600);
       const minutos = Math.floor((duracionTotalViajeSegundos % 3600) / 60);
       const segundos = duracionTotalViajeSegundos % 60;
       const duracionStr = `${String(horas).padStart(2, '0')}:${String(minutos).padStart(2, '0')}:${String(segundos).padStart(2, '0')}`;
       const duracionCorta = `${horas}h ${String(minutos).padStart(2, '0')}m`;
       const diasStr = `${diasTotalesViaje} ${diasTotalesViaje === 1 ? 'día' : 'días'}`;
-      const pasosStr = pasosTotalesViaje > 0 ? ` - ${pasosTotalesViaje.toLocaleString('es-ES')} pasos` : '';
+      const pasosStr = pasosTotalesViaje > 0 ? ` · 👣 ${pasosTotalesViaje.toLocaleString('es-ES')} pasos` : '';
 
-      paginaIntroViaje.descripcion = `Tracking importado desde AudioPhotoApp - ${diasStr} - ${distanciaTotalViajeKm.toFixed(2)} km - ${duracionStr} (${duracionCorta})${pasosStr}`;
+      const lineaResumen = `Resumen del viaje · ${diasStr} · ${distOficialGeneral.toFixed(2)} km totales · ${duracionStr} [${duracionCorta}]${pasosStr}`;
+
+      let lineasDesgloseTxt = '';
+      if (Array.isArray(desgloseViaje) && desgloseViaje.length > 0) {
+        const lineasModos = desgloseViaje
+          .filter(d => Number(d.distanciaKm || d.km || 0) > 0.05)
+          .map(d => {
+            const kmTxt = Number(d.distanciaKm || d.km || 0).toFixed(2);
+            const tiempoTxt = d.duracionTexto ? ` · ⏱️ ${d.duracionTexto}` : '';
+            const esCaminar = d.tipo === 'walking' || d.nombre === 'A pie' || (d.nombre && d.nombre.toLowerCase().includes('pie'));
+            const pasosTxt = (esCaminar && d.pasos && d.pasos > 0) ? ` · 👣 ${Number(d.pasos).toLocaleString('es-ES')} pasos` : '';
+            return `${d.emoji || '🛣️'} ${d.nombre || d.tipo}: ${kmTxt} km${tiempoTxt}${pasosTxt}`;
+          });
+        if (lineasModos.length > 0) {
+          lineasDesgloseTxt = `\n\nDesglose por modalidad de transporte:\n` + lineasModos.join('\n');
+        }
+      }
+
+      paginaIntroViaje.descripcion = `${lineaResumen}${lineasDesgloseTxt}`;
     }
+
+    paginaIntroViaje.desgloseTransporte = desgloseViaje;
+    paginaIntroViaje.distanciaTramoKm = distOficialGeneral;
 
     if (fechaMinViaje) {
       paginaIntroViaje.fecha = fechaMinViaje;
@@ -4717,11 +5010,12 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
       .replace(/\s*-\s*\d{2}\/\d{2}\/\d{4}.*$/i, '')
       .replace(/\s*-\s*[\d.,]+\s*km$/i, '')
       .trim();
-    const tituloMapaGeneral = `MAPA GENERAL: ${nombreViajeLimpio}`;
+    const tituloMapaGeneral = rutaLocalidadesStr
+      ? `MAPA GENERAL: ${rutaLocalidadesStr.toUpperCase()}`
+      : `MAPA GENERAL: ${nombreViajeLimpio}`;
     const descMapaGeneral = 'Recorrido unificado y vista panorámica del viaje completo';
 
     const puntosClaveGeneral = this.extraerPuntosClaveParaMapa(itinerariosOrdenados, mapaGpsPorItinerario);
-    const distOficialGeneral = this.distanciaTotalKm > 0 ? this.distanciaTotalKm : (this.infoViaje?.totalKm || distanciaTotalViajeKm);
 
     const paginaMapaGeneralViaje: PaginaMedia = {
       archivo: {} as Archivo,
@@ -4826,6 +5120,140 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
       console.error('❌ Error al cargar actividades por itinerario:', error);
       return actividadesPorItinerario;
     }
+  }
+
+  /**
+   * ⏱️ Extrae de forma exhaustiva los segundos reales de una actividad (duracionSegundos, formateada HH:mm:ss o descripción)
+   */
+  public obtenerSegundosDeActividad(act: any): number {
+    if (!act) return 0;
+    if (act.duracionSegundos && Number(act.duracionSegundos) > 0) {
+      return Number(act.duracionSegundos);
+    }
+    if (act.duracion_segundos && Number(act.duracion_segundos) > 0) {
+      return Number(act.duracion_segundos);
+    }
+    const form = String(act.duracionFormateada || act.duracion_formateada || act.duracion || '').trim();
+    if (form) {
+      const parts = form.split(':').map(p => Number(p));
+      if (parts.length === 3 && parts.every(n => !isNaN(n))) {
+        const s = parts[0] * 3600 + parts[1] * 60 + parts[2];
+        if (s > 0) return s;
+      } else if (parts.length === 2 && parts.every(n => !isNaN(n))) {
+        const s = parts[0] * 60 + parts[1];
+        if (s > 0) return s;
+      }
+    }
+    const textToSearch = `${act.descripcion || ''} ${act.nombre || ''} ${act.nombreCompleto || ''}`;
+    const matchHms = textToSearch.match(/(\d{1,2}):(\d{2}):(\d{2})/);
+    if (matchHms) {
+      const s = Number(matchHms[1]) * 3600 + Number(matchHms[2]) * 60 + Number(matchHms[3]);
+      if (s > 0) return s;
+    }
+    const matchHm = textToSearch.match(/(\d{1,2})\s*h(?:oras?)?\s*(\d{1,2})?\s*m(?:in(?:utos?)?)?/i);
+    if (matchHm) {
+      const h = Number(matchHm[1]);
+      const m = matchHm[2] ? Number(matchHm[2]) : 0;
+      const s = h * 3600 + m * 60;
+      if (s > 0) return s;
+    }
+    return 0;
+  }
+
+  /**
+   * ⏱️ Formatea segundos a texto corto legible: "2h 58m" o "45 min"
+   */
+  public formatearDuracionCorto(segs: number): string {
+    if (!segs || segs <= 0) return '0 min';
+    const h = Math.floor(segs / 3600);
+    const m = Math.floor((segs % 3600) / 60);
+    if (h > 0) {
+      return m > 0 ? `${h}h ${m}m` : `${h}h`;
+    }
+    return `${Math.max(1, m)} min`;
+  }
+
+  /**
+   * ⏱️ Formatea segundos a HH:mm:ss
+   */
+  public formatearSegundosAHMS(segs: number): string {
+    if (!segs || segs <= 0) return '00:00:00';
+    const h = Math.floor(segs / 3600);
+    const m = Math.floor((segs % 3600) / 60);
+    const s = Math.floor(segs % 60);
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+
+  /**
+   * 🚗 Calcula de forma exhaustiva el desglose de modalidades de transporte a partir de las actividades del viaje.
+   */
+  private calcularDesgloseTransporteDesdeActividades(
+    actividadesPorItinerario: Map<number, any[]>,
+    totalPasosViaje: number = 0
+  ): any[] {
+    const mapaModos: { [key: string]: { tipo: string; nombre: string; icono: string; emoji: string; distanciaKm: number; duracionSegundos: number; duracionTexto?: string; duracionFormateada?: string; pasos: number } } = {
+      walking: { tipo: 'walking', nombre: 'A pie', icono: 'fa-solid fa-person-walking', emoji: '🚶', distanciaKm: 0, duracionSegundos: 0, pasos: 0 },
+      driving: { tipo: 'driving', nombre: 'En coche', icono: 'fa-solid fa-car', emoji: '🚗', distanciaKm: 0, duracionSegundos: 0, pasos: 0 },
+      bus:     { tipo: 'bus',     nombre: 'En autobús', icono: 'fa-solid fa-bus', emoji: '🚌', distanciaKm: 0, duracionSegundos: 0, pasos: 0 },
+      cycling: { tipo: 'cycling', nombre: 'En bicicleta', icono: 'fa-solid fa-bicycle', emoji: '🚲', distanciaKm: 0, duracionSegundos: 0, pasos: 0 },
+      boat:    { tipo: 'boat',    nombre: 'En barco', icono: 'fa-solid fa-ship', emoji: '⛴️', distanciaKm: 0, duracionSegundos: 0, pasos: 0 },
+      train:   { tipo: 'train',   nombre: 'En tren', icono: 'fa-solid fa-train', emoji: '🚆', distanciaKm: 0, duracionSegundos: 0, pasos: 0 }
+    };
+
+    const normalizarModo = (str: any): string => {
+      const s = String(str || '').toLowerCase().trim();
+      if (s.includes('walk') || s.includes('pie') || s.includes('andar') || s.includes('peaton') || s.includes('foot') || s.includes('senderismo')) return 'walking';
+      if (s.includes('driv') || s.includes('car') || s.includes('coche') || s.includes('auto') || s.includes('vehic')) return 'driving';
+      if (s.includes('bus') || s.includes('autobus') || s.includes('guagua')) return 'bus';
+      if (s.includes('cycl') || s.includes('bic') || s.includes('bike')) return 'cycling';
+      if (s.includes('boat') || s.includes('ship') || s.includes('barco') || s.includes('ferry') || s.includes('crucer')) return 'boat';
+      if (s.includes('train') || s.includes('tren') || s.includes('metro') || s.includes('rail')) return 'train';
+      return 'walking';
+    };
+
+    let sumaPasosWalking = 0;
+    for (const [, acts] of actividadesPorItinerario.entries()) {
+      for (const act of acts) {
+        const modo = normalizarModo(act.perfilTransporte || (act.pasosEstimados > 500 ? 'walking' : 'driving'));
+        const km = Number(act.distanciaKm || (act.distanciaMetros ? act.distanciaMetros / 1000 : 0));
+        const pasos = Number(act.pasosEstimados || 0);
+        const segs = this.obtenerSegundosDeActividad(act);
+
+        if (mapaModos[modo]) {
+          mapaModos[modo].distanciaKm += km;
+          mapaModos[modo].duracionSegundos += segs;
+          if (modo === 'walking') {
+            sumaPasosWalking += pasos;
+          }
+        }
+      }
+    }
+
+    if (totalPasosViaje > 0) {
+      mapaModos['walking'].pasos = Math.max(sumaPasosWalking, totalPasosViaje);
+    } else {
+      mapaModos['walking'].pasos = sumaPasosWalking;
+    }
+
+    return Object.values(mapaModos)
+      .filter(m => m.distanciaKm > 0.05)
+      .map(m => {
+        if (!m.duracionSegundos || m.duracionSegundos === 0) {
+          if (m.tipo === 'walking') {
+            m.duracionSegundos = Math.round((m.distanciaKm / 3.8) * 3600);
+          } else {
+            const vel = m.tipo === 'bus' ? 25 : (m.tipo === 'driving' ? 50 : 30);
+            m.duracionSegundos = Math.round((m.distanciaKm / vel) * 3600);
+          }
+        }
+        m.duracionTexto = this.formatearDuracionCorto(m.duracionSegundos);
+        m.duracionFormateada = this.formatearSegundosAHMS(m.duracionSegundos);
+        if (m.tipo !== 'walking') {
+          m.pasos = 0;
+        }
+        return m;
+      })
+      .sort((a, b) => b.distanciaKm - a.distanciaKm);
   }
 
   /**
@@ -5171,6 +5599,15 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
     }
   }
 
+  segundosGrabacion = 0;
+  private timerGrabacionInterval: any = null;
+
+  get tiempoGrabacionFormateado(): string {
+    const mins = Math.floor(this.segundosGrabacion / 60);
+    const secs = this.segundosGrabacion % 60;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+
   async iniciarGrabacionRecorridoEnDirecto(): Promise<void> {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
       if (typeof window !== 'undefined' && !window.isSecureContext && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
@@ -5211,12 +5648,26 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
 
       this.chunksGrabacionPantalla = [];
       let mimeType = 'video/webm;codecs=vp9,opus';
-      if (!MediaRecorder.isTypeSupported(mimeType)) {
-        mimeType = MediaRecorder.isTypeSupported('video/mp4') ? 'video/mp4' : 'video/webm';
+      if (typeof MediaRecorder !== 'undefined') {
+        if (MediaRecorder.isTypeSupported('video/mp4;codecs=avc1,mp4a.40.2')) {
+          mimeType = 'video/mp4;codecs=avc1,mp4a.40.2';
+        } else if (MediaRecorder.isTypeSupported('video/mp4')) {
+          mimeType = 'video/mp4';
+        } else if (MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')) {
+          mimeType = 'video/webm;codecs=vp9,opus';
+        } else if (MediaRecorder.isTypeSupported('video/webm')) {
+          mimeType = 'video/webm';
+        }
       }
 
       this.mediaRecorderPantalla = new MediaRecorder(stream, { mimeType });
       this.grabandoPantallaEnDirecto = true;
+      this.segundosGrabacion = 0;
+      if (this.timerGrabacionInterval) clearInterval(this.timerGrabacionInterval);
+      this.timerGrabacionInterval = setInterval(() => {
+        this.segundosGrabacion++;
+        this.cdr.detectChanges();
+      }, 1000);
       this.cdr.detectChanges();
 
       this.mediaRecorderPantalla.ondataavailable = (event) => {
@@ -5227,6 +5678,10 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
 
       this.mediaRecorderPantalla.onstop = () => {
         this.grabandoPantallaEnDirecto = false;
+        if (this.timerGrabacionInterval) {
+          clearInterval(this.timerGrabacionInterval);
+          this.timerGrabacionInterval = null;
+        }
         try {
           stream.getTracks().forEach(t => t.stop());
         } catch (e) {}
@@ -5241,7 +5696,7 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
           document.body.appendChild(a);
           a.click();
           document.body.removeChild(a);
-          setTimeout(() => URL.revokeObjectURL(url), 30000);
+          setTimeout(() => URL.revokeObjectURL(url), 60000);
         }
         this.cdr.detectChanges();
       };
@@ -5260,11 +5715,19 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
     } catch (err) {
       console.warn('Grabación en directo cancelada o no autorizada:', err);
       this.grabandoPantallaEnDirecto = false;
+      if (this.timerGrabacionInterval) {
+        clearInterval(this.timerGrabacionInterval);
+        this.timerGrabacionInterval = null;
+      }
       this.cdr.detectChanges();
     }
   }
 
   detenerGrabacionRecorridoEnDirecto(): void {
+    if (this.timerGrabacionInterval) {
+      clearInterval(this.timerGrabacionInterval);
+      this.timerGrabacionInterval = null;
+    }
     if (this.mediaRecorderPantalla && this.mediaRecorderPantalla.state !== 'inactive') {
       try {
         this.mediaRecorderPantalla.stop();
@@ -6116,9 +6579,6 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
     if (this.audioViaje) {
       this.audioViaje.pause();
     }
-    if (this.grabandoPantallaEnDirecto) {
-      this.detenerGrabacionRecorridoEnDirecto();
-    }
   }
 
   private avanzarSlideshow(): void {
@@ -6135,6 +6595,9 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
         } else {
           console.log('🏁 Fin del álbum alcanzado en slideshow');
           this.detenerSlideshow();
+          if (this.grabandoPantallaEnDirecto) {
+            this.detenerGrabacionRecorridoEnDirecto();
+          }
         }
         return;
       }
@@ -6146,6 +6609,9 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
       } else {
         console.log('🏁 Fin del álbum alcanzado en slideshow: mostrando Outro Estantería de los Recuerdos');
         this.detenerSlideshow();
+        if (this.grabandoPantallaEnDirecto) {
+          this.detenerGrabacionRecorridoEnDirecto();
+        }
         this.mostrarOutroEstanteriaRecuerdos();
       }
       return;
@@ -6166,6 +6632,9 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
     } else {
       console.log('🏁 Fin del álbum alcanzado en slideshow');
       this.detenerSlideshow();
+      if (this.grabandoPantallaEnDirecto) {
+        this.detenerGrabacionRecorridoEnDirecto();
+      }
     }
   }
 
@@ -7938,9 +8407,10 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
     incluirTexto: true,
     incluirDescripcion: true,
     calidad: 'whatsapp',
-    mantenerEstiloAlbum: true,
+    mantenerEstiloAlbum: false,
+    esModoVintage: false,
     zoomAutomatico: true,
-    tipoMapa: 'satelite',
+    tipoMapa: 'calles',
     maxDuracionAudioSegundos: 30
   };
 
@@ -7982,12 +8452,12 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
 
   mostrarDialogoVideo(): void {
     // Sincronizar parámetros activos de las herramientas con la exportación
-    this.configuracionExportacion.mantenerEstiloAlbum = this.modoAlbumVintage;
-    this.configuracionExportacion.esModoVintage = this.modoAlbumVintage;
+    this.configuracionExportacion.mantenerEstiloAlbum = false;
+    this.configuracionExportacion.esModoVintage = false;
     this.configuracionExportacion.tipoIntro = this.tipoIntro;
     this.configuracionExportacion.distanciaMinimaAnimacionKm = this.distanciaMinimaAnimacionKm;
-    this.configuracionExportacion.zoomAutomatico = this.modoZoomCinematico;
-    this.configuracionExportacion.tipoMapa = (this.mapaResumenSpread && this.mapaResumenSpread.capaActual) ? this.mapaResumenSpread.capaActual : 'satelite';
+    this.configuracionExportacion.zoomAutomatico = this.modoZoomCinematico !== false;
+    this.configuracionExportacion.tipoMapa = 'calles';
     this.configuracionExportacion.maxDuracionAudioSegundos = 30;
     const tieneMusica = !!(this.audioViaje || this.audioDisponible || this.infoViaje?.audio || this.getAudioUrlParaItinerario());
     this.configuracionExportacion.incluirAudio = !this.videoMuted && tieneMusica;
@@ -8096,11 +8566,6 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
     if (this.generandoVideo) return;
     this.actualizarEstadoAnimacionesRuta();
 
-    if (this.animacionesRutaPendientes.length > 0) {
-      alert(`Hay ${this.animacionesRutaPendientes.length} animaciones de ruta pendientes de generar en MP4. Pulsa "Generar rutas MP4 pendientes" antes de crear el vídeo del viaje.`);
-      return;
-    }
-
     try {
       this.generandoVideo = true;
 
@@ -8117,38 +8582,73 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
         }
       }
 
-      // Comprobar y generar snapshots de mapa para el Mapa General y Mapas de Itinerario si aún no están listos
+      // Comprobar y generar snapshots de mapas (Generales, Itinerarios y Tramos de ruta con dibujo estático A-B)
       const viajeId = this.infoViaje?.id || this.contextoViaje?.viajeId || 0;
       for (const p of this.paginas) {
-        if ((p.esMapaGeneral || p.esMapaItinerario) && (!p.urlMapaRenderizado || p.urlMapaRenderizado.trim() === '')) {
-          this.progresoVideo = {
-            fase: 'generando',
-            porcentaje: 3,
-            mensaje: p.esMapaGeneral ? 'Generando mapa panorámico del viaje completo...' : `Generando mapa panorámico de ${p.titulo || 'itinerario'}...`
-          };
-          this.cdr.detectChanges();
-          try {
-            const tipo = p.esMapaGeneral ? 'general' : 'itinerario';
-            const tituloMapa = p.titulo || (p.esMapaGeneral ? `MAPA GENERAL: ${this.infoViaje?.nombre || 'Mi Viaje'}` : 'MAPA DEL ITINERARIO');
-            const subTexto = p.descripcion || (p.distanciaTramoKm ? `Recorrido total: ${p.distanciaTramoKm.toFixed(1)} km` : '');
-            const tipoEstiloMapa = this.configuracionExportacion.tipoMapa || 'satelite';
-            const urlSnapshot = await this.routeVideoGeneratorService.generarYSubirSnapshotMapa(
-              viajeId,
-              p.trackGpx || '',
-              tituloMapa,
-              subTexto,
-              p.distanciaTramoKm,
-              tipo,
-              p.itinerarioId,
-              p.puntosClave,
-              tipoEstiloMapa
-            );
-            const urlCompleta = urlSnapshot.startsWith('http') ? urlSnapshot : `${environment.apiUrl || 'http://localhost:3000'}${urlSnapshot.startsWith('/') ? '' : '/'}${urlSnapshot}`;
-            p.urlMapaRenderizado = urlCompleta;
-            p.url = urlCompleta;
-            console.log(`🗺️ [VideoViaje] Mapa estructural incorporado a la película: ${p.url}`);
-          } catch (mapErr) {
-            console.warn('⚠️ No se pudo generar snapshot de mapa para el vídeo:', mapErr);
+        if (p.esMapaGeneral || p.esMapaItinerario) {
+          if (!p.urlMapaRenderizado || p.urlMapaRenderizado.trim() === '') {
+            this.progresoVideo = {
+              fase: 'generando',
+              porcentaje: 3,
+              mensaje: p.esMapaGeneral ? 'Generando mapa panorámico del viaje completo...' : `Generando mapa panorámico de ${p.titulo || 'itinerario'}...`
+            };
+            this.cdr.detectChanges();
+            try {
+              const tipo = p.esMapaGeneral ? 'general' : 'itinerario';
+              const tituloMapa = p.titulo || (p.esMapaGeneral ? `MAPA GENERAL: ${this.infoViaje?.nombre || 'Mi Viaje'}` : 'MAPA DEL ITINERARIO');
+              const subTexto = p.descripcion || (p.distanciaTramoKm ? `Recorrido total: ${p.distanciaTramoKm.toFixed(1)} km` : '');
+              const urlSnapshot = await this.routeVideoGeneratorService.generarYSubirSnapshotMapa(
+                viajeId,
+                p.trackGpx || '',
+                tituloMapa,
+                subTexto,
+                p.distanciaTramoKm,
+                tipo,
+                p.itinerarioId,
+                p.puntosClave,
+                'calles'
+              );
+              const urlCompleta = urlSnapshot.startsWith('http') ? urlSnapshot : `${environment.apiUrl || 'http://localhost:3000'}${urlSnapshot.startsWith('/') ? '' : '/'}${urlSnapshot}`;
+              p.urlMapaRenderizado = urlCompleta;
+              p.url = urlCompleta;
+              console.log(`🗺️ [VideoViaje] Mapa estructural incorporado a la película: ${p.url}`);
+            } catch (mapErr) {
+              console.warn('⚠️ No se pudo generar snapshot de mapa para el vídeo:', mapErr);
+            }
+          }
+        } else if (p.esMapaAnimado && p.trackGpx) {
+          // El usuario solicitó el dibujo estático del recorrido con puntos A y B y vehículo, sin animación, formato calles
+          if (!p.urlMapaRenderizado || p.urlMapaRenderizado.trim() === '') {
+            this.progresoVideo = {
+              fase: 'generando',
+              porcentaje: 4,
+              mensaje: `Generando dibujo del recorrido: ${p.titulo || 'tramo'}...`
+            };
+            this.cdr.detectChanges();
+            try {
+              const tit = p.titulo || `RECORRIDO: Parada #${p.idParadaOrigen || 1} ➔ #${p.idParadaDestino || 2}`;
+              const sub = p.descripcion || (p.distanciaTramoKm ? `Distancia: ${p.distanciaTramoKm.toFixed(1)} km` : '');
+              const customName = `mapa_ruta_${p.actividadId || 'act'}_${p.idParadaOrigen || 0}_${p.idParadaDestino || 0}.jpg`;
+              const urlSnapshot = await this.routeVideoGeneratorService.generarYSubirSnapshotMapa(
+                viajeId,
+                p.trackGpx,
+                tit,
+                sub,
+                p.distanciaTramoKm,
+                'subtramo',
+                p.itinerarioId,
+                undefined,
+                'calles',
+                customName,
+                p.tipoTransporteTramo || 'driving'
+              );
+              const urlCompleta = urlSnapshot.startsWith('http') ? urlSnapshot : `${environment.apiUrl || 'http://localhost:3000'}${urlSnapshot.startsWith('/') ? '' : '/'}${urlSnapshot}`;
+              p.urlMapaRenderizado = urlCompleta;
+              p.url = urlCompleta;
+              console.log(`🗺️ [VideoViaje] Dibujo de ruta estático incorporado a la película: ${p.url}`);
+            } catch (rutaErr) {
+              console.warn('⚠️ No se pudo generar snapshot del dibujo de ruta:', rutaErr);
+            }
           }
         }
       }
@@ -8349,260 +8849,130 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
         return true;
       });
 
-    console.log(`🎬 [ConstruirSecuencia] Modo Vintage: ${esVintage}. Páginas seleccionadas para exportar: ${paginasFiltradas.length}`);
+    console.log(`🎬 [ConstruirSecuencia] Generando secuencia cinematográfica 16:9 full-screen. Páginas seleccionadas: ${paginasFiltradas.length}`);
 
     let currentItinerarioId: number | undefined = this.contextoViaje?.itinerarioId;
 
-    if (esVintage) {
-      // ==========================================
-      // CONSTRUCCIÓN EN MODO ÁLBUM VINTAGE (PLIEGOS)
-      // ==========================================
-      // Pliego 0: Portada / Introducción del libro
-      secuencia.push({
-        id: 'spread-intro-0',
-        tipo: 'spread_intro',
-        url: '',
-        duracion: 4.5,
-        titulo: this.obtenerTituloIntroLimpio ? this.obtenerTituloIntroLimpio() : (this.infoViaje?.nombre || this.getTituloContextual() || 'Mi Viaje'),
-        descripcion: this.getDescripcionContextual() || 'Diario de viaje y memorias',
-        fechaInicio: this.infoViaje?.fechaInicio,
-        fechaFin: this.infoViaje?.fechaFin,
-        totalRecuerdos: this.totalRecuerdosDisplay,
-        totalItinerarios: this.listaItinerarios.length || 1,
-        distanciaTotalKm: this.distanciaTotalKm,
-        totalPaginas: this.paginas?.length ? Math.max(1, this.paginas.length - 1) : 15,
-        paginaDerecha: null
-      });
+    paginasFiltradas.forEach((p, index) => {
+      if (p.itinerarioId) currentItinerarioId = p.itinerarioId;
+      else if (p.archivo?.itinerarioId) currentItinerarioId = p.archivo.itinerarioId;
+      const itinIdEscena = p.itinerarioId || p.archivo?.itinerarioId || currentItinerarioId;
 
-      // Procesar resto de páginas emparejadas en pliegos de dos páginas
-      let i = 0;
-      let numeroPagina = 1;
+      const fechaHora = this.obtenerFechaHoraSeparadas(p);
+      const badge = this.obtenerBadgeOrden(p, index);
 
-      while (i < paginasFiltradas.length) {
-        const p = paginasFiltradas[i];
-        if (p.itinerarioId) currentItinerarioId = p.itinerarioId;
-        else if (p.archivo?.itinerarioId) currentItinerarioId = p.archivo.itinerarioId;
-        const itinId = p.itinerarioId || p.archivo?.itinerarioId || currentItinerarioId;
-
-        if (p.esMapaAnimado) {
-          if (p.urlVideoAnimacion && p.urlVideoAnimacion.trim() !== '') {
-            const dur = p.distanciaTramoKm ? this.routeVideoGeneratorService.calcularDuracionDinamica(p.distanciaTramoKm) : 5;
-            secuencia.push({
-              id: `spread-mapa-${i}`,
-              tipo: 'spread_mapa',
-              url: p.urlVideoAnimacion,
-              duracion: dur,
-              titulo: p.titulo || `Recorrido Parada #${p.idParadaOrigen} ➔ #${p.idParadaDestino}`,
-              descripcion: p.descripcion,
-              distanciaKm: p.distanciaTramoKm,
-              tipoTransporte: p.tipoTransporteTramo || 'driving',
-              esMapaAnimado: true,
-              itinerarioId: itinId
-            });
-          }
-          i++;
-        } else if (p.esMapaGeneral || p.esMapaItinerario) {
-          const mapaUrl = p.urlMapaRenderizado || p.url;
-          if (mapaUrl && mapaUrl.trim().length > 0) {
-            secuencia.push({
-              id: `spread-mapa-resumen-${i}`,
-              tipo: 'spread_mapa',
-              url: mapaUrl,
-              duracion: 5,
-              titulo: p.titulo || (p.esMapaGeneral ? `MAPA GENERAL: ${this.infoViaje?.nombre || 'Mi Viaje'}` : 'MAPA DEL ITINERARIO'),
-              descripcion: p.descripcion || '',
-              distanciaKm: p.distanciaTramoKm,
-              tipoTransporte: 'general',
-              esMapaAnimado: false,
-              itinerarioId: itinId
-            });
-          }
-          i++;
-        } else if (p.esCartaManuscrita) {
-          const desc = (p.descripcion || '').trim();
-          const tit = (p.titulo || '').trim().toLowerCase();
-          if (desc.length >= 15 && desc.toLowerCase() !== 'itinerario' && tit !== 'itinerario') {
-            secuencia.push({
-              id: `spread-carta-${i}`,
-              tipo: 'spread_carta',
-              url: '',
-              duracion: 5,
-              titulo: p.titulo || 'Diario de Viaje',
-              descripcion: desc,
-              fecha: this.obtenerFechaHoraSeparadas(p).fecha,
-              hora: this.obtenerFechaHoraSeparadas(p).hora,
-              itinerarioId: itinId
-            });
-          }
-          i++;
-        } else {
-          // Es foto, vídeo o audio
-          const pIzq = p;
-          let pDer: PaginaMedia | null = null;
-          let durSpread = 4;
-
-          const esVideoIzq = pIzq.tipoMedia === 'video' || /\.(mp4|mov|webm)$/i.test(pIzq.url || pIzq.archivo?.rutaArchivo || '');
-          if (esVideoIzq && (pIzq.archivo as any)?.duracion) {
-            durSpread = Math.max(durSpread, Number((pIzq.archivo as any).duracion));
-          }
-
-          if (i + 1 < paginasFiltradas.length) {
-            const candidataDer = paginasFiltradas[i + 1];
-            if (!candidataDer.esMapaAnimado && !candidataDer.esMapaGeneral && !candidataDer.esMapaItinerario && !candidataDer.esCartaManuscrita) {
-              pDer = candidataDer;
-              const esVideoDer = pDer.tipoMedia === 'video' || /\.(mp4|mov|webm)$/i.test(pDer.url || pDer.archivo?.rutaArchivo || '');
-              if (esVideoDer && (pDer.archivo as any)?.duracion) {
-                durSpread = Math.max(durSpread, Number((pDer.archivo as any).duracion));
-              }
-              i += 2;
-            } else {
-              i += 1;
-            }
-          } else {
-            i += 1;
-          }
-
+      if (p.esCartaManuscrita) {
+        const desc = (p.descripcion || '').trim();
+        const tit = (p.titulo || '').trim().toLowerCase();
+        if (desc.length >= 15 && desc.toLowerCase() !== 'itinerario' && tit !== 'itinerario') {
           secuencia.push({
-            id: `spread-fotos-${numeroPagina}`,
-            tipo: 'spread_fotos',
+            id: p.archivo?.id || `carta-${index}`,
+            tipo: 'carta',
             url: '',
-            duracion: durSpread,
-            paginaIzquierda: this.serializarPaginaParaSpread(pIzq, numeroPagina),
-            paginaDerecha: pDer ? this.serializarPaginaParaSpread(pDer, numeroPagina + 1) : null,
-            itinerarioId: itinId
+            duracion: 6,
+            titulo: p.titulo || 'Diario de Viaje',
+            descripcion: desc,
+            desgloseTransporte: p.desgloseTransporte || this.infoViaje?.desgloseTransporte || [],
+            fecha: fechaHora.fecha,
+            hora: fechaHora.hora,
+            badgeOrden: badge,
+            itinerarioId: itinIdEscena
           });
+        }
+      } else if (p.esMapaGeneral || p.esMapaItinerario) {
+        const mapaUrl = p.urlMapaRenderizado || p.url;
+        if (mapaUrl && mapaUrl.trim().length > 0) {
+          secuencia.push({
+            id: `mapa-${index}`,
+            tipo: 'mapa_resumen',
+            url: mapaUrl,
+            duracion: 5,
+            titulo: p.titulo || (p.esMapaGeneral ? `MAPA GENERAL: ${this.infoViaje?.nombre || 'Mi Viaje'}` : 'MAPA DEL ITINERARIO'),
+            descripcion: p.descripcion || '',
+            fecha: p.fecha || '',
+            trackGpx: p.trackGpx,
+            distanciaKm: p.distanciaTramoKm,
+            badgeOrden: p.esMapaGeneral ? 'Mapa Viaje' : 'Mapa Itin',
+            itinerarioId: itinIdEscena,
+            origenDireccion: p.origenDireccion,
+            destinoDireccion: p.destinoDireccion,
+            origenInfo: p.origenInfo,
+            destinoInfo: p.destinoInfo,
+            puntosClave: p.puntosClave
+          });
+        }
+      } else if (p.esMapaAnimado) {
+        // En MP4 el usuario solicita el dibujo estático del recorrido con punto A, punto B y vehículo, formato calles
+        const mapaUrl = p.urlMapaRenderizado || p.url;
+        if (mapaUrl && mapaUrl.trim().length > 0) {
+          secuencia.push({
+            id: `ruta-dibujo-${p.idParadaOrigen || 0}-${p.idParadaDestino || 0}-${index}`,
+            tipo: 'mapa_resumen',
+            url: mapaUrl,
+            duracion: 4.5,
+            titulo: p.titulo || `Recorrido Parada #${p.idParadaOrigen || 1} ➔ #${p.idParadaDestino || 2}`,
+            descripcion: p.descripcion || (p.distanciaTramoKm ? `Distancia: ${p.distanciaTramoKm.toFixed(1)} km` : ''),
+            fecha: fechaHora.fecha,
+            hora: fechaHora.hora,
+            distanciaKm: p.distanciaTramoKm,
+            badgeOrden: 'Recorrido',
+            itinerarioId: itinIdEscena,
+            origenDireccion: p.origenDireccion,
+            destinoDireccion: p.destinoDireccion,
+            origenInfo: p.origenInfo,
+            destinoInfo: p.destinoInfo,
+            puntosClave: p.puntosClave
+          });
+        }
+      } else {
+        const esAudio = p.tipoMedia === 'audio' || /\.(aac|mp3|m4a|wav|ogg)$/i.test(p.url || p.archivo?.rutaArchivo || '');
+        const esVideo = p.tipoMedia === 'video' || /\.(mp4|mov|webm|avi|mkv)$/i.test(p.url || p.archivo?.rutaArchivo || '');
 
-          numeroPagina += pDer ? 2 : 1;
+        if (esVideo) {
+          secuencia.push({
+            id: p.archivo?.id || `video-${index}`,
+            tipo: 'video',
+            url: p.url,
+            duracion: 0,
+            archivo: p.archivo,
+            titulo: p.titulo,
+            descripcion: p.descripcion,
+            fecha: fechaHora.fecha,
+            hora: fechaHora.hora,
+            badgeOrden: badge,
+            itinerarioId: itinIdEscena
+          });
+        } else if (esAudio) {
+          secuencia.push({
+            id: p.archivo?.id || `audio-${index}`,
+            tipo: 'audio',
+            url: p.url,
+            duracion: 4,
+            archivo: p.archivo,
+            titulo: p.titulo || 'Nota de Voz',
+            descripcion: p.descripcion,
+            fecha: fechaHora.fecha,
+            hora: fechaHora.hora,
+            badgeOrden: badge,
+            itinerarioId: itinIdEscena
+          });
+        } else {
+          secuencia.push({
+            id: p.archivo?.id || `foto-${index}`,
+            tipo: 'imagen',
+            url: p.url,
+            duracion: 3.5,
+            archivo: p.archivo,
+            titulo: p.titulo,
+            descripcion: p.descripcion,
+            fecha: fechaHora.fecha,
+            hora: fechaHora.hora,
+            badgeOrden: badge,
+            itinerarioId: itinIdEscena
+          });
         }
       }
-
-    } else {
-      // ==========================================
-      // CONSTRUCCIÓN EN MODO VÍDEO (PANTALLA COMPLETA 16:9)
-      // ==========================================
-      secuencia.push({
-        id: 'modern-intro-0',
-        tipo: 'spread_intro',
-        url: '',
-        duracion: 4.0,
-        titulo: this.obtenerTituloIntroLimpio ? this.obtenerTituloIntroLimpio() : (this.infoViaje?.nombre || this.getTituloContextual() || 'Mi Viaje'),
-        descripcion: this.getDescripcionContextual() || 'Diario de viaje y memorias',
-        fechaInicio: this.infoViaje?.fechaInicio,
-        fechaFin: this.infoViaje?.fechaFin,
-        totalRecuerdos: this.totalRecuerdosDisplay,
-        totalItinerarios: this.listaItinerarios.length || 1,
-        distanciaTotalKm: this.distanciaTotalKm,
-        totalPaginas: this.paginas?.length ? Math.max(1, this.paginas.length - 1) : 15,
-        paginaDerecha: null
-      });
-
-      paginasFiltradas.forEach((p, index) => {
-        if (p.itinerarioId) currentItinerarioId = p.itinerarioId;
-        else if (p.archivo?.itinerarioId) currentItinerarioId = p.archivo.itinerarioId;
-        const itinIdEscena = p.itinerarioId || p.archivo?.itinerarioId || currentItinerarioId;
-
-        const fechaHora = this.obtenerFechaHoraSeparadas(p);
-        const badge = this.obtenerBadgeOrden(p, index);
-
-        if (p.esCartaManuscrita) {
-          const desc = (p.descripcion || '').trim();
-          const tit = (p.titulo || '').trim().toLowerCase();
-          if (desc.length >= 15 && desc.toLowerCase() !== 'itinerario' && tit !== 'itinerario') {
-            secuencia.push({
-              id: p.archivo?.id || `carta-${index}`,
-              tipo: 'carta',
-              url: '',
-              duracion: 5,
-              titulo: p.titulo || 'Diario de Viaje',
-              descripcion: desc,
-              fecha: fechaHora.fecha,
-              hora: fechaHora.hora,
-              badgeOrden: badge,
-              itinerarioId: itinIdEscena
-            });
-          }
-        } else if (p.esMapaGeneral || p.esMapaItinerario) {
-          const mapaUrl = p.urlMapaRenderizado || p.url;
-          if (mapaUrl && mapaUrl.trim().length > 0) {
-            secuencia.push({
-              id: `mapa-${index}`,
-              tipo: 'mapa_resumen',
-              url: mapaUrl,
-              duracion: 5,
-              titulo: p.titulo || (p.esMapaGeneral ? `MAPA GENERAL: ${this.infoViaje?.nombre || 'Mi Viaje'}` : 'MAPA DEL ITINERARIO'),
-              descripcion: p.descripcion || '',
-              trackGpx: p.trackGpx,
-              distanciaKm: p.distanciaTramoKm,
-              badgeOrden: p.esMapaGeneral ? 'Mapa Viaje' : 'Mapa Itin',
-              itinerarioId: itinIdEscena
-            });
-          }
-        } else if (p.esMapaAnimado) {
-          if (p.urlVideoAnimacion && p.urlVideoAnimacion.trim() !== '') {
-            secuencia.push({
-              id: `ruta-video-${p.idParadaOrigen}-${p.idParadaDestino}-${index}`,
-              tipo: 'video',
-              url: p.urlVideoAnimacion,
-              duracion: p.distanciaTramoKm ? this.routeVideoGeneratorService.calcularDuracionDinamica(p.distanciaTramoKm) : 5,
-              titulo: p.titulo || `Recorrido Parada #${p.idParadaOrigen} ➔ #${p.idParadaDestino}`,
-              descripcion: p.descripcion,
-              fecha: fechaHora.fecha,
-              hora: fechaHora.hora,
-              esMapaAnimado: true,
-              badgeOrden: 'Ruta',
-              itinerarioId: itinIdEscena
-            });
-          }
-        } else {
-          const esAudio = p.tipoMedia === 'audio' || /\.(aac|mp3|m4a|wav|ogg)$/i.test(p.url || p.archivo?.rutaArchivo || '');
-          const esVideo = p.tipoMedia === 'video' || /\.(mp4|mov|webm|avi|mkv)$/i.test(p.url || p.archivo?.rutaArchivo || '');
-
-          if (esVideo) {
-            secuencia.push({
-              id: p.archivo?.id || `video-${index}`,
-              tipo: 'video',
-              url: p.url,
-              duracion: 0,
-              archivo: p.archivo,
-              titulo: p.titulo,
-              descripcion: p.descripcion,
-              fecha: fechaHora.fecha,
-              hora: fechaHora.hora,
-              badgeOrden: badge,
-              itinerarioId: itinIdEscena
-            });
-          } else if (esAudio) {
-            secuencia.push({
-              id: p.archivo?.id || `audio-${index}`,
-              tipo: 'audio',
-              url: p.url,
-              duracion: 4,
-              archivo: p.archivo,
-              titulo: p.titulo || 'Nota de Voz',
-              descripcion: p.descripcion,
-              fecha: fechaHora.fecha,
-              hora: fechaHora.hora,
-              badgeOrden: badge,
-              itinerarioId: itinIdEscena
-            });
-          } else {
-            secuencia.push({
-              id: p.archivo?.id || `foto-${index}`,
-              tipo: 'imagen',
-              url: p.url,
-              duracion: 3.5,
-              archivo: p.archivo,
-              titulo: p.titulo,
-              descripcion: p.descripcion,
-              fecha: fechaHora.fecha,
-              hora: fechaHora.hora,
-              badgeOrden: badge,
-              itinerarioId: itinIdEscena
-            });
-          }
-        }
-      });
-    }
+    });
 
     // 3. Escena Final: OUTRO 3D CINEMÁTICA EN MP4 A 60 FPS
     // Cierre del libro de recuerdos y colocación en la Estantería de los Recuerdos

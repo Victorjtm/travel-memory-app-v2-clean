@@ -33,6 +33,12 @@ export interface EscenaMultimedia {
   totalPaginas?: number;
   paginaIzquierda?: any;
   paginaDerecha?: any;
+  desgloseTransporte?: any[];
+  origenDireccion?: string;
+  destinoDireccion?: string;
+  origenInfo?: any;
+  destinoInfo?: any;
+  puntosClave?: any[];
 }
 
 export interface ConfiguracionExportacion {

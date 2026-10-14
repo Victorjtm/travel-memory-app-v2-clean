@@ -86,20 +86,20 @@
         </div>
       </div>
 
-      <!-- TARJETA DE DIVERGENCIA CLAVE (Reloj vs GPS: Distancia, Pasos y Veredicto) -->
+      <!-- TARJETA DE DIVERGENCIA CLAVE (Reloj vs Aplicación/GPS: Distancia, Pasos y Veredicto) -->
       <div class="divergence-hero-card" *ngIf="datosActividad.actividad_distancia_gps">
         <div class="divergence-header">
           <span class="divergence-title">
             <i class="fa-solid fa-scale-balanced"></i> 
             Comparativa de Distancia & Pasos 
-            <span *ngIf="tramoActivoDetalle === 0">(Reloj Total vs GPS Itinerario)</span>
-            <span *ngIf="tramoActivoDetalle > 0">(Tramo {{ tramoActivoDetalle }} vs GPS Total)</span>
+            <span *ngIf="tramoActivoDetalle === 0">(Reloj Total vs Aplicación / GPS)</span>
+            <span *ngIf="tramoActivoDetalle > 0">(Tramo {{ tramoActivoDetalle }} vs Aplicación / GPS)</span>
           </span>
           <div class="divergence-header-badges">
             <span class="divergence-badge" [class.divergence-alert]="diferenciaDivergencia !== 0" title="Diferencia de kilometraje">
               Distancia: {{ diferenciaDivergencia > 0 ? '+' : '' }}{{ diferenciaDivergencia }} km
             </span>
-            <span class="divergence-badge badge-steps" [class.divergence-alert]="diferenciaPasos !== 0" *ngIf="pasosEstimadosGps > 0" title="Diferencia de pasos (Reloj vs GPS estimado)">
+            <span class="divergence-badge badge-steps" [class.divergence-alert]="diferenciaPasos !== 0" *ngIf="pasosEstimadosGps > 0" title="Diferencia de pasos (Reloj vs Aplicación/GPS)">
               Pasos: {{ diferenciaPasos > 0 ? '+' : '' }}{{ diferenciaPasos | number }}
             </span>
           </div>
@@ -124,9 +124,9 @@
           </div>
 
           <div class="divergence-item item-gps">
-            <span class="d-label"><i class="fa-solid fa-location-crosshairs"></i> GPS Itinerario</span>
+            <span class="d-label"><i class="fa-solid fa-mobile-screen-button"></i> Aplicación / GPS</span>
             <span class="d-val">{{ datosActividad.actividad_distancia_gps }} <small>km</small></span>
-            <span class="d-note">Satélite continuo</span>
+            <span class="d-note">{{ datosActividad.actividad_pasos_gps ? 'Registro móvil de la app' : 'Satélite continuo' }}</span>
           </div>
         </div>
 
@@ -146,9 +146,9 @@
           </div>
 
           <div class="divergence-item item-gps">
-            <span class="d-label"><i class="fa-solid fa-shoe-prints"></i> Pasos Estimados GPS</span>
+            <span class="d-label"><i class="fa-solid fa-shoe-prints"></i> Pasos Aplicación / GPS</span>
             <span class="d-val d-val-steps">{{ (pasosEstimadosGps | number) || '--' }} <small>pasos</small></span>
-            <span class="d-note">Basados en distancia GPS y zancada</span>
+            <span class="d-note">{{ datosActividad.actividad_pasos_gps ? 'Registrados por la aplicación' : 'Basados en distancia GPS y zancada' }}</span>
           </div>
         </div>
 
@@ -199,17 +199,30 @@
             </div>
           </div>
 
-          <!-- Botón de acción para fijar métricas del reloj -->
+          <!-- Botones de acción para fijar métricas (Reloj vs Aplicación/GPS) -->
           <div class="veredicto-action-row" *ngIf="datosActividad.distance_km">
             <button 
               type="button" 
               class="btn-aplicar-veredicto" 
-              [class.aplicado]="datosActividad.distance_km === datosActividad.actividad_distancia_gps"
-              (click)="aplicarMetricasRelojAActividad()" 
+              [class.aplicado]="datosActividad.actividad_distancia_actual === datosActividad.distance_km"
+              (click)="aplicarMetricasRelojAActividad('reloj')" 
               [disabled]="aplicandoMetricas">
-              <i class="fa-solid" [class.fa-check-double]="!aplicandoMetricas && datosActividad.distance_km === datosActividad.actividad_distancia_gps" [class.fa-wand-magic-sparkles]="!aplicandoMetricas && datosActividad.distance_km !== datosActividad.actividad_distancia_gps" [class.fa-spinner]="aplicandoMetricas" [class.fa-spin]="aplicandoMetricas"></i>
-              <span>{{ aplicandoMetricas ? 'Aplicando métricas...' : (datosActividad.distance_km === datosActividad.actividad_distancia_gps ? ('Fijado en Viaje (' + datosActividad.distance_km + ' km)') : ('Fijar ' + datosActividad.distance_km + ' km en la Actividad y Viaje')) }}</span>
+              <i class="fa-solid" [class.fa-check-double]="!aplicandoMetricas && datosActividad.actividad_distancia_actual === datosActividad.distance_km" [class.fa-stopwatch]="!aplicandoMetricas && datosActividad.actividad_distancia_actual !== datosActividad.distance_km" [class.fa-spinner]="aplicandoMetricas" [class.fa-spin]="aplicandoMetricas"></i>
+              <span>{{ aplicandoMetricas ? 'Aplicando...' : (datosActividad.actividad_distancia_actual === datosActividad.distance_km ? ('✓ Reloj Fijado en Viaje (' + datosActividad.distance_km + ' km)') : ('Fijar Reloj (' + datosActividad.distance_km + ' km) en Viaje')) }}</span>
             </button>
+
+            <button 
+              type="button" 
+              class="btn-aplicar-gps" 
+              *ngIf="datosActividad.actividad_distancia_gps && datosActividad.actividad_distancia_gps !== datosActividad.distance_km"
+              [class.aplicado]="datosActividad.actividad_distancia_actual === datosActividad.actividad_distancia_gps"
+              (click)="aplicarMetricasRelojAActividad('gps')" 
+              [disabled]="aplicandoMetricas"
+              title="Fijar el kilometraje original registrado por la aplicación / GPS">
+              <i class="fa-solid" [class.fa-check-double]="!aplicandoMetricas && datosActividad.actividad_distancia_actual === datosActividad.actividad_distancia_gps" [class.fa-mobile-screen-button]="!aplicandoMetricas && datosActividad.actividad_distancia_actual !== datosActividad.actividad_distancia_gps"></i>
+              <span>{{ datosActividad.actividad_distancia_actual === datosActividad.actividad_distancia_gps ? ('✓ App/GPS Fijado (' + datosActividad.actividad_distancia_gps + ' km)') : ('Fijar App/GPS (' + datosActividad.actividad_distancia_gps + ' km)') }}</span>
+            </button>
+
             <span class="action-feedback-msg" *ngIf="mensajeExitoFijado">
               <i class="fa-solid fa-circle-check"></i> {{ mensajeExitoFijado }}
             </span>
@@ -361,12 +374,12 @@
         <button 
           class="btn-fijar-reloj" 
           *ngIf="datosActividad.distance_km"
-          [class.ya-fijado]="datosActividad.distance_km === datosActividad.actividad_distancia_gps"
-          (click)="aplicarMetricasRelojAActividad()" 
+          [class.ya-fijado]="datosActividad.actividad_distancia_actual === datosActividad.distance_km"
+          (click)="aplicarMetricasRelojAActividad('reloj')" 
           [disabled]="aplicandoMetricas" 
           title="Fijar y sincronizar métricas del reloj con la actividad y el viaje">
-          <i class="fa-solid" [class.fa-check-double]="!aplicandoMetricas && datosActividad.distance_km === datosActividad.actividad_distancia_gps" [class.fa-cloud-arrow-up]="!aplicandoMetricas && datosActividad.distance_km !== datosActividad.actividad_distancia_gps" [class.fa-spinner]="aplicandoMetricas" [class.fa-spin]="aplicandoMetricas"></i>
-          <span>{{ aplicandoMetricas ? 'Fijando...' : (datosActividad.distance_km === datosActividad.actividad_distancia_gps ? ('Fijado en Viaje (' + datosActividad.distance_km + ' km)') : ('Fijar ' + datosActividad.distance_km + ' km en Viaje')) }}</span>
+          <i class="fa-solid" [class.fa-check-double]="!aplicandoMetricas && datosActividad.actividad_distancia_actual === datosActividad.distance_km" [class.fa-cloud-arrow-up]="!aplicandoMetricas && datosActividad.actividad_distancia_actual !== datosActividad.distance_km" [class.fa-spinner]="aplicandoMetricas" [class.fa-spin]="aplicandoMetricas"></i>
+          <span>{{ aplicandoMetricas ? 'Fijando...' : (datosActividad.actividad_distancia_actual === datosActividad.distance_km ? ('Fijado en Viaje (' + datosActividad.distance_km + ' km)') : ('Fijar ' + datosActividad.distance_km + ' km en Viaje')) }}</span>
         </button>
 
         <button class="btn-resubir" (click)="irASubida()">

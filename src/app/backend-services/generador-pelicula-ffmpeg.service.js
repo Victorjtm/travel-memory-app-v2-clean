@@ -193,18 +193,22 @@ function generarSvgBaseLibroVintage() {
 
 function partirTextoEnLineas(texto, maxCharsPorLinea = 60) {
   if (!texto) return [];
-  const palabras = String(texto).split(' ');
   const lineas = [];
-  let actual = '';
-  for (const p of palabras) {
-    if ((actual + ' ' + p).trim().length <= maxCharsPorLinea) {
-      actual = (actual + ' ' + p).trim();
-    } else {
-      if (actual) lineas.push(actual);
-      actual = p;
+  const bloques = String(texto).split('\n');
+  for (const bloque of bloques) {
+    const palabras = bloque.split(' ');
+    let actual = '';
+    for (const p of palabras) {
+      if (!p) continue;
+      if ((actual + ' ' + p).trim().length <= maxCharsPorLinea) {
+        actual = (actual + ' ' + p).trim();
+      } else {
+        if (actual) lineas.push(actual);
+        actual = p;
+      }
     }
+    if (actual) lineas.push(actual);
   }
-  if (actual) lineas.push(actual);
   return lineas;
 }
 
@@ -572,14 +576,15 @@ async function renderizarPliegoFotosVintage(baseBookBuf, pIzq, pDer, pagIzqNum, 
 /**
  * Genera el SVG del marco de mapa con su cabecera completa (Título, Subtítulo, Distancia km y fecha)
  */
-function generarSvgHeaderMapa(titulo = 'Itinerario de Ruta', subtitulo = '', distanciaKm = null, fecha = '', esVintage = true) {
+function generarSvgHeaderMapa(titulo = 'Itinerario de Ruta', subtitulo = '', distanciaKm = null, fecha = '', esVintage = true, origenDireccion = '', destinoDireccion = '') {
   const tit = escapeXml(String(titulo || 'Itinerario').toUpperCase());
-  const sub = escapeXml(subtitulo || 'Recorrido unificado y vista panorámica del viaje completo');
   const distNum = parseFloat(distanciaKm);
   const badgeDist = (!isNaN(distNum) && distNum > 0) ? `${distNum.toFixed(2).replace('.', ',')} km` : '6,12 km';
   const fechaTexto = escapeXml(fecha || '7 oct 2026');
+  const tieneRutas = Boolean(origenDireccion || destinoDireccion);
 
   if (esVintage) {
+    const barHeight = tieneRutas ? 96 : 74;
     return `
       <svg width="1920" height="1080" xmlns="http://www.w3.org/2000/svg">
         <defs>
@@ -590,11 +595,18 @@ function generarSvgHeaderMapa(titulo = 'Itinerario de Ruta', subtitulo = '', dis
 
         <!-- Barra superior flotante de mapa con diseño idéntico al visor del libro -->
         <g filter="url(#mapBarShadow)">
-          <rect x="130" y="105" width="1660" height="74" rx="10" fill="#140e0a" fill-opacity="0.92" stroke="#dfc488" stroke-width="1.8"/>
+          <rect x="130" y="95" width="1660" height="${barHeight}" rx="10" fill="#140e0a" fill-opacity="0.92" stroke="#dfc488" stroke-width="1.8"/>
 
           <!-- Título del recorrido -->
-          <text x="160" y="139" fill="#ffffff" font-family="Cinzel, Georgia, serif" font-size="22" font-weight="bold">${tit}</text>
-          <text x="160" y="163" fill="#c4a572" font-family="Georgia, serif" font-size="13">${sub}</text>
+          <text x="160" y="128" fill="#ffffff" font-family="Cinzel, Georgia, serif" font-size="22" font-weight="bold">${tit}</text>
+          ${tieneRutas ? `
+            <g transform="translate(160, 142)">
+              ${origenDireccion ? `<text x="0" y="12" fill="#10b981" font-family="'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="bold">A (Salida): <tspan fill="#f1f5f9" font-weight="normal">${escapeXml(origenDireccion)}</tspan></text>` : ''}
+              ${destinoDireccion ? `<text x="0" y="32" fill="#ef4444" font-family="'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="bold">B (Llegada): <tspan fill="#f1f5f9" font-weight="normal">${escapeXml(destinoDireccion)}</tspan></text>` : ''}
+            </g>
+          ` : `
+            <text x="160" y="152" fill="#c4a572" font-family="Georgia, serif" font-size="13">${escapeXml(subtitulo || 'Recorrido unificado y vista panorámica')}</text>
+          `}
 
           <!-- Badges a la derecha -->
           <!-- Badge cyan de distancia -->
@@ -613,26 +625,52 @@ function generarSvgHeaderMapa(titulo = 'Itinerario de Ruta', subtitulo = '', dis
     `;
   } else {
     // Modo moderno 16:9
+    const headerHeight = tieneRutas ? 210 : 180;
     return `
       <svg width="1920" height="1080" xmlns="http://www.w3.org/2000/svg">
         <defs>
           <linearGradient id="headerGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stop-color="rgba(0,0,0,0.88)"/>
-            <stop offset="100%" stop-color="rgba(0,0,0,0)"/>
+            <stop offset="0%" stop-color="rgba(10, 14, 20, 0.94)"/>
+            <stop offset="70%" stop-color="rgba(10, 14, 20, 0.82)"/>
+            <stop offset="100%" stop-color="rgba(10, 14, 20, 0)"/>
           </linearGradient>
+          <filter id="pillShadow" x="-5%" y="-5%" width="110%" height="110%">
+            <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#000000" flood-opacity="0.5"/>
+          </filter>
         </defs>
-        <rect x="0" y="0" width="1920" height="180" fill="url(#headerGrad)"/>
-        <g transform="translate(80, 50)">
-          <text x="0" y="36" fill="#ffffff" font-family="Segoe UI, Roboto, sans-serif" font-size="32" font-weight="bold">${tit}</text>
-          ${sub ? `<text x="0" y="68" fill="#e2e8f0" font-family="Segoe UI, Roboto, sans-serif" font-size="20">${sub}</text>` : ''}
-          <g transform="translate(1360, 0)">
-            <rect x="0" y="0" width="200" height="46" rx="23" fill="#0f2937" stroke="#00d2ff" stroke-width="1.8"/>
-            <text x="100" y="29" fill="#38bdf8" font-family="Segoe UI, Roboto, sans-serif" font-size="18" font-weight="bold" text-anchor="middle">🛣️ ${badgeDist}</text>
+        <rect x="0" y="0" width="1920" height="${headerHeight}" fill="url(#headerGrad)"/>
+        <g transform="translate(70, 42)">
+          <text x="0" y="32" fill="#ffffff" font-family="'Cinzel', 'Outfit', 'Segoe UI', Roboto, sans-serif" font-size="30" font-weight="bold" letter-spacing="1">${tit}</text>
+
+          <g transform="translate(1380, 0)" filter="url(#pillShadow)">
+            <rect x="0" y="0" width="180" height="44" rx="22" fill="#0f2937" stroke="#00d2ff" stroke-width="1.6"/>
+            <text x="90" y="28" fill="#38bdf8" font-family="'Segoe UI', Roboto, sans-serif" font-size="17" font-weight="bold" text-anchor="middle">🛣️ ${badgeDist}</text>
           </g>
-          <g transform="translate(1580, 0)">
-            <rect x="0" y="0" width="180" height="46" rx="23" fill="#2a1c12" stroke="#dfc488" stroke-width="1.8"/>
-            <text x="90" y="29" fill="#facc15" font-family="Segoe UI, Roboto, sans-serif" font-size="16" font-weight="bold" text-anchor="middle">📅 ${fechaTexto}</text>
+          <g transform="translate(1580, 0)" filter="url(#pillShadow)">
+            <rect x="0" y="0" width="170" height="44" rx="22" fill="#2a1c12" stroke="#dfc488" stroke-width="1.6"/>
+            <text x="85" y="28" fill="#facc15" font-family="'Segoe UI', Roboto, sans-serif" font-size="16" font-weight="bold" text-anchor="middle">📅 ${fechaTexto}</text>
           </g>
+
+          ${tieneRutas ? `
+            <g transform="translate(0, 52)">
+              ${origenDireccion ? `
+                <g transform="translate(0, 0)">
+                  <rect x="0" y="0" width="8" height="24" rx="4" fill="#10b981"/>
+                  <text x="18" y="18" fill="#10b981" font-family="'Segoe UI', Roboto, sans-serif" font-size="15" font-weight="bold">A (Salida):</text>
+                  <text x="108" y="18" fill="#f1f5f9" font-family="'Segoe UI', Roboto, sans-serif" font-size="15">${escapeXml(origenDireccion)}</text>
+                </g>
+              ` : ''}
+              ${destinoDireccion ? `
+                <g transform="translate(0, 28)">
+                  <rect x="0" y="0" width="8" height="24" rx="4" fill="#ef4444"/>
+                  <text x="18" y="18" fill="#ef4444" font-family="'Segoe UI', Roboto, sans-serif" font-size="15" font-weight="bold">B (Llegada):</text>
+                  <text x="122" y="18" fill="#f1f5f9" font-family="'Segoe UI', Roboto, sans-serif" font-size="15">${escapeXml(destinoDireccion)}</text>
+                </g>
+              ` : ''}
+            </g>
+          ` : (subtitulo ? `
+            <text x="0" y="66" fill="#e2e8f0" font-family="'Segoe UI', Roboto, sans-serif" font-size="19">${escapeXml(subtitulo)}</text>
+          ` : '')}
         </g>
       </svg>
     `;
@@ -760,10 +798,11 @@ async function generarPeliculaViaje(viajeId, secuencia, configuracion = {}, info
   const tmpDir = path.join(UPLOADS_DIR, sessionFolder);
   fs.mkdirSync(tmpDir, { recursive: true });
 
-  const esVintage = configuracion.esModoVintage !== false && configuracion.mantenerEstiloAlbum !== false;
+  // MP4 Export: Modern full-screen sequential mode (fotos una por una, sin libro vintage ni paso de páginas)
+  const esVintage = false;
   const esWhatsapp = configuracion.calidad === 'whatsapp';
 
-  console.log(`🎬 [PeliculaServer] Perfil seleccionado: ${esVintage ? 'ÁLBUM VINTAGE 3D' : 'MODO VÍDEO 16:9'}. Calidad: ${esWhatsapp ? 'WhatsApp Móvil' : 'Alta fidelidad'}`);
+  console.log(`🎬 [PeliculaServer] Perfil seleccionado: MODO VÍDEO 16:9 SECUENCIAL (Fotos individuales). Calidad: ${esWhatsapp ? 'WhatsApp Móvil' : 'Alta fidelidad'}`);
 
   try {
     // 1. Filtrar escenas vacías
@@ -991,7 +1030,7 @@ async function generarPeliculaViaje(viajeId, secuencia, configuracion = {}, info
           const creaseSvgPath = path.join(tmpDir, `crease_${globalIdx}.png`);
           await sharp(creaseSvgBuf).png().toFile(creaseSvgPath);
 
-          const headerSvgStr = generarSvgHeaderMapa(esc.titulo, esc.descripcion, esc.distanciaKm, esc.fecha, esVintage);
+          const headerSvgStr = generarSvgHeaderMapa(esc.titulo, esc.descripcion, esc.distanciaKm, esc.fecha, esVintage, esc.origenDireccion, esc.destinoDireccion);
           const headerSvgBuf = Buffer.from(headerSvgStr);
           const headerSvgPath = path.join(tmpDir, `spread_map_hdr_${globalIdx}.png`);
           await sharp(headerSvgBuf).png().toFile(headerSvgPath);
@@ -1193,7 +1232,7 @@ async function generarPeliculaViaje(viajeId, secuencia, configuracion = {}, info
           }
 
           const dur = esc.duracion || 3.5;
-          const aplicarZoom = configuracion.zoomAutomatico !== false && configuracion.modoZoomCinematico !== false;
+          const aplicarZoom = configuracion.zoomAutomatico !== false;
           let imgFrameBuf = null;
 
           if (sharp) {
@@ -1210,7 +1249,7 @@ async function generarPeliculaViaje(viajeId, secuencia, configuracion = {}, info
 
             if (aplicarZoom) {
               const frames = Math.round(dur * 30);
-              const vf = `zoompan=z='min(zoom+0.001,1.12)':d=${frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1920x1080:fps=30`;
+              const vf = `zoompan=z='min(zoom+0.0008,1.10)':d=${frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1920x1080:fps=30`;
               await runFFmpeg([
                 '-y',
                 '-i', frameImgPath,
@@ -1254,7 +1293,7 @@ async function generarPeliculaViaje(viajeId, secuencia, configuracion = {}, info
           if (!localMedia || !fs.existsSync(localMedia)) return;
           const dur = esc.duracion || 5;
 
-          const headerSvgStr = generarSvgHeaderMapa(esc.titulo, esc.descripcion, esc.distanciaKm, esc.fecha, false);
+          const headerSvgStr = generarSvgHeaderMapa(esc.titulo, esc.descripcion, esc.distanciaKm, esc.fecha, false, esc.origenDireccion, esc.destinoDireccion);
           const headerSvgBuf = Buffer.from(headerSvgStr);
           const headerPath = path.join(tmpDir, `modern_map_hdr_${globalIdx}.png`);
           await sharp(headerSvgBuf).png().toFile(headerPath);
@@ -1302,25 +1341,180 @@ async function generarPeliculaViaje(viajeId, secuencia, configuracion = {}, info
           return;
         }
 
-        // F.5 CARTA EN MODO VÍDEO
+        // F.5 CARTA EN MODO VÍDEO (Tarjeta de Introducción con Desglose de Transporte)
         if (esc.tipo === 'carta') {
-          const dur = 5;
+          const dur = 6;
           const tit = escapeXml(esc.titulo || 'Diario de Viaje');
           const desc = esc.descripcion || '';
-          const lineas = partirTextoEnLineas(desc, 65);
 
-          const svgCarta = Buffer.from(`
-            <svg width="1920" height="1080" xmlns="http://www.w3.org/2000/svg">
-              <rect width="1920" height="1080" fill="#18120e"/>
-              <rect x="260" y="140" width="1400" height="800" rx="12" fill="#faf4e8" stroke="#d5c19d" stroke-width="2"/>
-              <text x="960" y="240" fill="#2b1810" font-family="Cinzel, Georgia, serif" font-size="34" font-weight="bold" text-anchor="middle">${tit}</text>
-              <line x1="560" y1="280" x2="1360" y2="280" stroke="#bfa15f" stroke-width="2"/>
-              <g>
-                ${lineas.map((l, idx) => `<text x="960" y="${340 + (idx * 34)}" fill="#3d2a1b" font-family="Georgia, serif" font-size="22" text-anchor="middle">${escapeXml(l)}</text>`).join('\n')}
-              </g>
-            </svg>
-          `);
+          // Si el título es una ruta larga con varias localidades, particionar y escalar para encuadre óptimo
+          const lineasTit = partirTextoEnLineas(tit, 48);
+          const fontSizeTit = lineasTit.length > 2 ? 22 : (lineasTit.length > 1 ? 26 : 30);
+          const lineGapTit = fontSizeTit + 8;
+          const startYTit = lineasTit.length > 1 ? (210 - (lineasTit.length - 1) * (lineGapTit / 2)) : 210;
+          const sepY = startYTit + (lineasTit.length * lineGapTit) + 4;
 
+          // Obtener desglose de movilidad si existe
+          const desgloseRaw = (esc.desgloseTransporte && Array.isArray(esc.desgloseTransporte) && esc.desgloseTransporte.length > 0)
+            ? esc.desgloseTransporte
+            : (infoViaje?.desglose_transporte || infoViaje?.desgloseTransporte || []);
+
+          let desgloseItems = [];
+          if (Array.isArray(desgloseRaw)) {
+            desgloseItems = desgloseRaw.filter(d => Number(d.distanciaKm || d.km || 0) > 0.05);
+          }
+
+          let svgContent = '';
+
+          if (desgloseItems.length > 0) {
+            // Extraer línea de resumen general (primera línea de la descripción)
+            const primeraLinea = desc.split('\n')[0] || desc;
+            let lineaResumenFinal = primeraLinea;
+            if (lineaResumenFinal.includes('00:00:00') || lineaResumenFinal.includes('0h 00m')) {
+              let totalRealSecs = 0;
+              if (infoViaje?.desglose_actividades) {
+                try {
+                  const actsArr = typeof infoViaje.desglose_actividades === 'string' ? JSON.parse(infoViaje.desglose_actividades) : infoViaje.desglose_actividades;
+                  if (Array.isArray(actsArr)) {
+                    totalRealSecs = actsArr.reduce((acc, a) => acc + (Number(a.duracionSegundos) || 0), 0);
+                  }
+                } catch (e) {}
+              }
+              if (totalRealSecs === 0 && infoViaje?.total_segundos_caminando) {
+                const walkS = Number(infoViaje.total_segundos_caminando || 0);
+                const nonWalkS = desgloseItems.filter(d => d.tipo !== 'walking').reduce((acc, d) => acc + (Number(d.duracionSegundos) || 0), 0);
+                totalRealSecs = walkS + nonWalkS;
+              }
+              if (totalRealSecs === 0 && infoViaje?.descripcion) {
+                const mHms = infoViaje.descripcion.match(/(\d{1,2}):(\d{2}):(\d{2})/);
+                if (mHms) totalRealSecs = Number(mHms[1]) * 3600 + Number(mHms[2]) * 60 + Number(mHms[3]);
+              }
+              if (totalRealSecs > 0) {
+                const h = Math.floor(totalRealSecs / 3600);
+                const m = Math.floor((totalRealSecs % 3600) / 60);
+                const s = totalRealSecs % 60;
+                const durHms = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+                const durHm = `${h}h ${String(m).padStart(2, '0')}m`;
+                lineaResumenFinal = lineaResumenFinal
+                  .replace(/00:00:00\s*(?:\[0h 00m\]|\(0h 00m\))?/gi, `${durHms} [${durHm}]`)
+                  .replace(/\[0h 00m\]|\(0h 00m\)/gi, `[${durHm}]`);
+              }
+            }
+
+            const descSummaryY = sepY + 45;
+            const subheaderY = descSummaryY + 65;
+            const cardsStartY = subheaderY + 40;
+
+            const ICONS_MAP = {
+              walking: { emoji: '🚶', label: 'A pie', sub: 'Pasos en ruta' },
+              driving: { emoji: '🚗', label: 'En coche', sub: 'Trayecto en ruta' },
+              bus: { emoji: '🚌', label: 'En autobús', sub: 'Transporte público' },
+              cycling: { emoji: '🚲', label: 'En bicicleta', sub: 'Pedaleo' },
+              boat: { emoji: '⛴️', label: 'En barco', sub: 'Navegación' },
+              train: { emoji: '🚆', label: 'En tren', sub: 'Vía férrea' },
+              plane: { emoji: '✈️', label: 'En avión', sub: 'Vuelo' }
+            };
+
+            const numCards = Math.min(desgloseItems.length, 5);
+            const cardW = numCards >= 5 ? 230 : (numCards === 4 ? 260 : (numCards === 3 ? 320 : 380));
+            const cardH = 170;
+            const gap = numCards >= 5 ? 18 : 24;
+            const totalCardsW = (numCards * cardW) + ((numCards - 1) * gap);
+            const startCardX = Math.round((1920 - totalCardsW) / 2);
+
+            const cardsSvg = desgloseItems.slice(0, numCards).map((item, idx) => {
+              const tipoKey = (item.tipo || item.id || '').toLowerCase();
+              const meta = ICONS_MAP[tipoKey] || { emoji: item.emoji || '🛣️', label: item.nombre || tipoKey, sub: 'Recorrido' };
+              const km = Number(item.distanciaKm || item.km || 0).toFixed(2);
+              const xPos = startCardX + (idx * (cardW + gap));
+              const centerX = xPos + Math.round(cardW / 2);
+              const isWalking = (tipoKey === 'walking' || meta.label === 'A pie' || (item.nombre && item.nombre.toLowerCase().includes('pie')));
+
+              // Duración específica de esta modalidad de transporte
+              let durTxt = item.duracionTexto || '';
+              if (!durTxt && item.duracionSegundos) {
+                const dh = Math.floor(item.duracionSegundos / 3600);
+                const dm = Math.floor((item.duracionSegundos % 3600) / 60);
+                durTxt = dh > 0 ? `${dh}h ${dm}m` : `${Math.max(1, dm)} min`;
+              }
+              if (!durTxt) {
+                if (isWalking && infoViaje?.total_segundos_caminando) {
+                  const s = Number(infoViaje.total_segundos_caminando);
+                  const dh = Math.floor(s / 3600);
+                  const dm = Math.floor((s % 3600) / 60);
+                  durTxt = dh > 0 ? `${dh}h ${dm}m` : `${Math.max(1, dm)} min`;
+                } else if (!isWalking && item.distanciaKm) {
+                  const v = tipoKey === 'bus' ? 25 : (tipoKey === 'driving' ? 50 : 30);
+                  const s = Math.round((Number(item.distanciaKm) / v) * 3600);
+                  const dh = Math.floor(s / 3600);
+                  const dm = Math.floor((s % 3600) / 60);
+                  durTxt = dh > 0 ? `${dh}h ${dm}m` : `${Math.max(1, dm)} min`;
+                }
+              }
+
+              // Pasos: ÚNICA Y EXCLUSIVAMENTE si es a pie (nunca en vehículos)
+              const pasos = isWalking
+                ? (item.pasos || (infoViaje?.total_pasos_caminando || infoViaje?.totalPasosCaminando || 0))
+                : 0;
+
+              return `
+                <g>
+                  <rect x="${xPos}" y="${cardsStartY}" width="${cardW}" height="${cardH}" rx="12" fill="#ffffff" stroke="#d5c19d" stroke-width="1.8"/>
+                  <text x="${centerX}" y="${cardsStartY + 42}" font-size="30" text-anchor="middle">${meta.emoji}</text>
+                  <text x="${centerX}" y="${cardsStartY + 74}" fill="#2b1810" font-family="Cinzel, Georgia, serif" font-size="22" font-weight="bold" text-anchor="middle">${km} km</text>
+                  <text x="${centerX}" y="${cardsStartY + 100}" fill="#b45309" font-family="'Segoe UI', Roboto, sans-serif" font-size="15" font-weight="bold" text-anchor="middle">⏱️ ${escapeXml(durTxt || 'En marcha')}</text>
+                  <text x="${centerX}" y="${cardsStartY + 125}" fill="#7a5a3a" font-family="Georgia, serif" font-size="14" text-anchor="middle">${escapeXml(meta.label)}</text>
+                  ${(isWalking && pasos > 0)
+                    ? `<text x="${centerX}" y="${cardsStartY + 149}" fill="#15803d" font-family="Georgia, serif" font-size="14" font-weight="bold" text-anchor="middle">👣 ${Number(pasos).toLocaleString('es-ES')} pasos</text>`
+                    : `<text x="${centerX}" y="${cardsStartY + 149}" fill="#888888" font-family="Georgia, serif" font-size="13" text-anchor="middle">${escapeXml(meta.sub)}</text>`
+                  }
+                </g>
+              `;
+            }).join('\n');
+
+            const footY = cardsStartY + cardH + 45;
+
+            svgContent = `
+              <svg width="1920" height="1080" xmlns="http://www.w3.org/2000/svg">
+                <rect width="1920" height="1080" fill="#18120e"/>
+                <rect x="200" y="110" width="1520" height="860" rx="16" fill="#faf4e8" stroke="#d5c19d" stroke-width="2.5"/>
+
+                <g>
+                  ${lineasTit.map((lt, idx) => `<text x="960" y="${startYTit + (idx * lineGapTit)}" fill="#2b1810" font-family="Cinzel, Georgia, serif" font-size="${fontSizeTit}" font-weight="bold" text-anchor="middle" letter-spacing="1">${escapeXml(lt)}</text>`).join('\n')}
+                </g>
+                <line x1="460" y1="${sepY}" x2="1460" y2="${sepY}" stroke="#bfa15f" stroke-width="2"/>
+
+                <text x="960" y="${descSummaryY}" fill="#3d2a1b" font-family="Georgia, serif" font-size="23" text-anchor="middle">${escapeXml(lineaResumenFinal)}</text>
+
+                <text x="960" y="${subheaderY}" fill="#8b6534" font-family="Cinzel, Georgia, serif" font-size="18" font-weight="bold" text-anchor="middle" letter-spacing="2">DESGLOSE POR MODALIDAD DE TRANSPORTE</text>
+
+                <g>
+                  ${cardsSvg}
+                </g>
+
+                <text x="960" y="${footY}" fill="#665544" font-family="Georgia, serif" font-style="italic" font-size="16" text-anchor="middle">* Los pasos corresponden exclusivamente a las actividades realizadas a pie</text>
+              </svg>
+            `;
+          } else {
+            // Modo estándar para cartas de texto libre
+            const lineas = partirTextoEnLineas(desc, 65);
+            const descStartY = sepY + 45;
+            svgContent = `
+              <svg width="1920" height="1080" xmlns="http://www.w3.org/2000/svg">
+                <rect width="1920" height="1080" fill="#18120e"/>
+                <rect x="260" y="140" width="1400" height="800" rx="12" fill="#faf4e8" stroke="#d5c19d" stroke-width="2"/>
+                <g>
+                  ${lineasTit.map((lt, idx) => `<text x="960" y="${startYTit + (idx * lineGapTit)}" fill="#2b1810" font-family="Cinzel, Georgia, serif" font-size="${fontSizeTit}" font-weight="bold" text-anchor="middle">${escapeXml(lt)}</text>`).join('\n')}
+                </g>
+                <line x1="560" y1="${sepY}" x2="1360" y2="${sepY}" stroke="#bfa15f" stroke-width="2"/>
+                <g>
+                  ${lineas.map((l, idx) => `<text x="960" y="${descStartY + (idx * 34)}" fill="#3d2a1b" font-family="Georgia, serif" font-size="22" text-anchor="middle">${escapeXml(l)}</text>`).join('\n')}
+                </g>
+              </svg>
+            `;
+          }
+
+          const svgCarta = Buffer.from(svgContent);
           const cartaImg = path.join(tmpDir, `carta_modern_${globalIdx}.jpg`);
           await sharp(svgCarta).jpeg({ quality: 90 }).toFile(cartaImg);
 
@@ -1427,19 +1621,17 @@ async function generarPeliculaViaje(viajeId, secuencia, configuracion = {}, info
           }
           if (bloqueActual) bloquesMusica.push(bloqueActual);
 
-          // Generar bloques con fade in / fade out
-          const listaArchivosBloques = [];
-          for (let bIdx = 0; bIdx < bloquesMusica.length; bIdx++) {
-            const b = bloquesMusica[bIdx];
-            const durBloque = Math.max(0.1, b.endTime - b.startTime);
-            const outWav = path.join(tmpDir, `bloque_audio_${String(bIdx).padStart(3, '0')}.wav`);
+          let musicaCompletaWav = path.join(tmpDir, 'musica_timeline_completa.wav');
 
+          if (bloquesMusica.length === 1) {
+            const b = bloquesMusica[0];
+            const durBloque = Math.max(0.1, b.endTime - b.startTime);
             if (!b.audioPath || !fs.existsSync(b.audioPath)) {
               await runFFmpeg([
                 '-y',
                 '-f', 'lavfi', '-t', String(durBloque), '-i', 'anullsrc=r=44100:cl=stereo',
                 '-c:a', 'pcm_s16le',
-                outWav
+                musicaCompletaWav
               ]);
             } else {
               const fadeDur = Math.min(2.5, Math.max(0.4, durBloque / 3));
@@ -1447,29 +1639,78 @@ async function generarPeliculaViaje(viajeId, secuencia, configuracion = {}, info
                 `afade=t=in:st=0:d=${fadeDur.toFixed(2)}`,
                 `afade=t=out:st=${Math.max(0, durBloque - fadeDur).toFixed(2)}:d=${fadeDur.toFixed(2)}`
               ].join(',');
-
               await runFFmpeg([
                 '-y',
                 '-stream_loop', '-1', '-i', b.audioPath,
                 '-t', String(durBloque),
                 '-af', fadeFilters,
                 '-c:a', 'pcm_s16le', '-ar', '44100', '-ac', '2',
-                outWav
+                musicaCompletaWav
               ]);
             }
-            listaArchivosBloques.push(outWav);
+          } else {
+            console.log(`🎵 [PeliculaServer] Mezclando ${bloquesMusica.length} bloques de itinerario con crossfade suave de 2.5s...`);
+            const XFADE_DUR = 2.5;
+            let currentAudioTrack = path.join(tmpDir, 'bloque_audio_000.wav');
+
+            // Renderizar bloque 0 con fade in al inicio y extensión para el primer crossfade
+            const durB0 = Math.max(0.1, bloquesMusica[0].endTime - bloquesMusica[0].startTime);
+            const durGen0 = durB0 + XFADE_DUR;
+            if (!bloquesMusica[0].audioPath || !fs.existsSync(bloquesMusica[0].audioPath)) {
+              await runFFmpeg([
+                '-y',
+                '-f', 'lavfi', '-t', String(durGen0), '-i', 'anullsrc=r=44100:cl=stereo',
+                '-c:a', 'pcm_s16le',
+                currentAudioTrack
+              ]);
+            } else {
+              await runFFmpeg([
+                '-y',
+                '-stream_loop', '-1', '-i', bloquesMusica[0].audioPath,
+                '-t', String(durGen0),
+                '-af', 'afade=t=in:st=0:d=2.0',
+                '-c:a', 'pcm_s16le', '-ar', '44100', '-ac', '2',
+                currentAudioTrack
+              ]);
+            }
+
+            for (let bIdx = 1; bIdx < bloquesMusica.length; bIdx++) {
+              const b = bloquesMusica[bIdx];
+              const esUltimo = bIdx === bloquesMusica.length - 1;
+              const durBloque = Math.max(0.1, b.endTime - b.startTime);
+              const durGen = esUltimo ? durBloque : (durBloque + XFADE_DUR);
+              const nextBlockWav = path.join(tmpDir, `bloque_audio_${String(bIdx).padStart(3, '0')}.wav`);
+
+              if (!b.audioPath || !fs.existsSync(b.audioPath)) {
+                await runFFmpeg([
+                  '-y',
+                  '-f', 'lavfi', '-t', String(durGen), '-i', 'anullsrc=r=44100:cl=stereo',
+                  '-c:a', 'pcm_s16le',
+                  nextBlockWav
+                ]);
+              } else {
+                const af = esUltimo ? `afade=t=out:st=${Math.max(0, durGen - 2.5).toFixed(2)}:d=2.5` : '';
+                const argsAudio = ['-y', '-stream_loop', '-1', '-i', b.audioPath, '-t', String(durGen)];
+                if (af) argsAudio.push('-af', af);
+                argsAudio.push('-c:a', 'pcm_s16le', '-ar', '44100', '-ac', '2', nextBlockWav);
+                await runFFmpeg(argsAudio);
+              }
+
+              // Aplicar acrossfade solapado: baja música del anterior y sube música del nuevo
+              const mergedTrack = path.join(tmpDir, `merged_audio_${bIdx}.wav`);
+              await runFFmpeg([
+                '-y',
+                '-i', currentAudioTrack,
+                '-i', nextBlockWav,
+                '-filter_complex', `acrossfade=d=${XFADE_DUR}:c1=tri:c2=tri`,
+                '-c:a', 'pcm_s16le',
+                mergedTrack
+              ]);
+              currentAudioTrack = mergedTrack;
+            }
+
+            musicaCompletaWav = currentAudioTrack;
           }
-
-          const concatAudioList = path.join(tmpDir, 'concat_audio_list.txt');
-          fs.writeFileSync(concatAudioList, listaArchivosBloques.map(p => `file '${p.replace(/\\/g, '/')}'`).join('\n'));
-
-          const musicaCompletaWav = path.join(tmpDir, 'musica_timeline_completa.wav');
-          await runFFmpeg([
-            '-y',
-            '-f', 'concat', '-safe', '0', '-i', concatAudioList,
-            '-c:a', 'pcm_s16le',
-            musicaCompletaWav
-          ]);
 
           // Ducking suave y profesional mediante sidechain compressor
           console.log(`🎚️ [PeliculaServer] Aplicando ducking dinámico sidechain con compresión inteligente...`);

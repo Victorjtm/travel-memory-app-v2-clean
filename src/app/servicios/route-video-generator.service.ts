@@ -42,7 +42,9 @@ export interface ProgresoRenderizadoRuta {
 
 export interface PuntoClaveMapa {
   numero?: number;
+  letra?: string;
   nombre: string;
+  subtitulo?: string;
   lat: number;
   lng: number;
   subtexto?: string;
@@ -1280,17 +1282,19 @@ export class RouteVideoGeneratorService {
     titulo: string,
     subtitulo: string = '',
     distanciaKm?: number,
-    tipo: 'general' | 'itinerario' = 'general',
+    tipo: 'general' | 'itinerario' | 'subtramo' = 'general',
     itinerarioId?: number,
     puntosClave?: PuntoClaveMapa[],
-    tipoMapa: 'satelite' | 'calles' = 'satelite'
+    tipoMapa: 'satelite' | 'calles' = 'calles',
+    nombreArchivoCustom?: string,
+    tipoTransporte: string = 'driving'
   ): Promise<string> {
     const canvas = document.createElement('canvas');
     canvas.width = 1920;
     canvas.height = 1080;
     const ctx = canvas.getContext('2d')!;
 
-    await this.renderizarSnapshotMapaEnCanvas(canvas, ctx, trackGpx, titulo, subtitulo, distanciaKm, 1920, 1080, puntosClave, tipoMapa);
+    await this.renderizarSnapshotMapaEnCanvas(canvas, ctx, trackGpx, titulo, subtitulo, distanciaKm, 1920, 1080, puntosClave, tipoMapa, tipoTransporte);
 
     const blob = await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob((b) => {
@@ -1299,13 +1303,16 @@ export class RouteVideoGeneratorService {
       }, 'image/jpeg', 0.92);
     });
 
-    const fileName = tipo === 'itinerario' && itinerarioId
-      ? `mapa_itinerario_${itinerarioId}.jpg`
-      : `mapa_general_${viajeId}.jpg`;
+    const fileName = nombreArchivoCustom || (
+      tipo === 'itinerario' && itinerarioId
+        ? `mapa_itinerario_${itinerarioId}.jpg`
+        : `mapa_general_${viajeId}.jpg`
+    );
 
     const formData = new FormData();
     formData.append('imagen', blob, fileName);
     formData.append('tipo', tipo);
+    formData.append('fileName', fileName);
     if (itinerarioId) formData.append('itinerarioId', String(itinerarioId));
 
     const backendUrl = environment.apiUrl || 'http://localhost:3000';
@@ -1344,10 +1351,11 @@ export class RouteVideoGeneratorService {
     width: number = 1920,
     height: number = 1080,
     puntosClave?: PuntoClaveMapa[],
-    tipoMapa: 'satelite' | 'calles' = 'satelite'
+    tipoMapa: 'satelite' | 'calles' = 'calles',
+    tipoTransporte: string = 'driving'
   ): Promise<void> {
-    // Fondo pergamino inicial
-    ctx.fillStyle = '#0a1128';
+    // Fondo base neutro
+    ctx.fillStyle = tipoMapa === 'calles' ? '#f4ebd8' : '#0a1128';
     ctx.fillRect(0, 0, width, height);
 
     if (!trackGpx || trackGpx.trim() === '') {
@@ -1443,24 +1451,38 @@ export class RouteVideoGeneratorService {
 
         // Trazo exterior blanco de contraste
         ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 9;
+        ctx.lineWidth = 11;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
         ctx.stroke();
 
-        // Trazo interior azul eléctrico / cian vibrante (estilo satélite de la aplicación)
-        ctx.strokeStyle = '#00D2FF';
-        ctx.lineWidth = 5;
+        // Trazo interior coloreado de la ruta (rojo/transporte para formato mapa)
+        const colorModo = this.obtenerColorTransporte(tipoTransporte || 'driving');
+        ctx.strokeStyle = tipoMapa === 'calles' ? (colorModo || '#dc2626') : '#00D2FF';
+        ctx.lineWidth = 6;
         ctx.stroke();
         ctx.restore();
 
-        // Si tenemos puntos clave destacados (ej: paradas de crucero), los dibujamos con cartelas grandes y legibles
+        // Si tenemos puntos clave destacados (ej: paradas de crucero o puntos A y B de itinerario), los dibujamos con cartelas grandes y legibles
         if (puntosClave && puntosClave.length > 0) {
+          // Detectar si punto A y punto B están prácticamente en la misma posición (ruta circular)
+          const esRutaCircularOCercana = puntosClave.length === 2 && (() => {
+            const p0 = proyectar(puntosClave[0].lat, puntosClave[0].lng);
+            const p1 = proyectar(puntosClave[1].lat, puntosClave[1].lng);
+            return Math.hypot(p0.x - p1.x, p0.y - p1.y) < 70;
+          })();
+
           puntosClave.forEach((p, idx) => {
-            const pt = proyectar(p.lat, p.lng);
+            let pt = proyectar(p.lat, p.lng);
             if (pt.x < -100 || pt.x > width + 100 || pt.y < -100 || pt.y > height + 100) return;
 
-            const num = p.numero || (idx + 1);
+            // Si es circular/coincidente, separamos levemente los pines para que ambos se vean perfectamente
+            if (esRutaCircularOCercana) {
+              if (idx === 0) pt = { x: pt.x - 14, y: pt.y };
+              else if (idx === 1) pt = { x: pt.x + 14, y: pt.y };
+            }
+
+            const letraPin = p.letra || (p.numero ? String(p.numero) : (idx === 0 ? 'A' : (idx === puntosClave.length - 1 ? 'B' : String(idx + 1))));
             const esInicio = idx === 0;
             const esFin = idx === puntosClave.length - 1;
             const colorPin = p.color || (esInicio ? '#10b981' : (esFin ? '#ef4444' : '#00d2ff'));
@@ -1469,14 +1491,14 @@ export class RouteVideoGeneratorService {
 
             // 1. Halo / Resplandor circular suave
             const gradHalo = ctx.createRadialGradient(pt.x, pt.y, 8, pt.x, pt.y, 36);
-            gradHalo.addColorStop(0, 'rgba(0, 210, 255, 0.45)');
+            gradHalo.addColorStop(0, colorPin === '#10b981' ? 'rgba(16, 185, 129, 0.45)' : (colorPin === '#ef4444' ? 'rgba(239, 68, 68, 0.45)' : 'rgba(0, 210, 255, 0.45)'));
             gradHalo.addColorStop(1, 'rgba(0, 0, 0, 0)');
             ctx.fillStyle = gradHalo;
             ctx.beginPath();
             ctx.arc(pt.x, pt.y, 36, 0, Math.PI * 2);
             ctx.fill();
 
-            // 2. Pin circular numerado
+            // 2. Pin circular con letra / número
             ctx.fillStyle = '#0f172a';
             ctx.beginPath();
             ctx.arc(pt.x, pt.y, 20, 0, Math.PI * 2);
@@ -1490,26 +1512,53 @@ export class RouteVideoGeneratorService {
             ctx.font = 'bold 16px "Cinzel", "Outfit", "Segoe UI", sans-serif';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText(String(num), pt.x, pt.y + 1);
+            ctx.fillText(String(letraPin), pt.x, pt.y + 1);
 
-            // 3. Cartela grande y destacada con el nombre de la ciudad
-            const nombreUpper = p.nombre.toUpperCase();
-            ctx.font = 'bold 20px "Cinzel", "Outfit", "Segoe UI", sans-serif';
-            const textMetrics = ctx.measureText(nombreUpper);
-            const tagPadX = 22;
-            const tagW = Math.max(textMetrics.width + tagPadX * 2, 130);
-            const tagH = 44;
+            // 3. Cartela grande y destacada con el nombre y dirección
+            const linea1 = p.nombre;
+            const linea2 = p.subtitulo || p.subtexto || '';
+            const tieneSubtitulo = Boolean(linea2 && linea2.trim().length > 0);
 
-            let tagY = pt.y - 66; // Por defecto arriba del pin
-            let flechaApuntaAbajo = true;
-            if (pt.y < 230) {
-              tagY = pt.y + 32; // Si está muy cerca del borde superior, colocar abajo
-              flechaApuntaAbajo = false;
+            ctx.font = tieneSubtitulo ? 'bold 15px "Outfit", "Segoe UI", sans-serif' : 'bold 18px "Cinzel", "Outfit", "Segoe UI", sans-serif';
+            const w1 = ctx.measureText(linea1.toUpperCase()).width;
+            let w2 = 0;
+            if (tieneSubtitulo) {
+              ctx.font = '600 13px "Outfit", "Segoe UI", sans-serif';
+              w2 = ctx.measureText(linea2).width;
+            }
+            const tagPadX = 20;
+            const tagW = Math.max(Math.max(w1, w2) + tagPadX * 2, 140);
+            const tagH = tieneSubtitulo ? 56 : 44;
+
+            let tagX: number;
+            let tagY: number;
+            let flechaDir: 'abajo' | 'arriba' | 'derecha' | 'izquierda' = 'abajo';
+
+            if (esRutaCircularOCercana) {
+              if (idx === 0) {
+                tagX = pt.x - tagW - 16;
+                tagY = pt.y - tagH / 2;
+                flechaDir = 'derecha';
+              } else {
+                tagX = pt.x + 16;
+                tagY = pt.y - tagH / 2;
+                flechaDir = 'izquierda';
+              }
+            } else {
+              tagY = pt.y - tagH - 22;
+              flechaDir = 'abajo';
+              if (pt.y < 230) {
+                tagY = pt.y + 28;
+                flechaDir = 'arriba';
+              }
+              tagX = pt.x - tagW / 2;
             }
 
-            let tagX = pt.x - tagW / 2;
+            // Clamping para no salirse de la pantalla
             if (tagX < 30) tagX = 30;
             if (tagX + tagW > width - 30) tagX = width - 30 - tagW;
+            if (tagY < 30) tagY = 30;
+            if (tagY + tagH > height - 30) tagY = height - 30 - tagH;
 
             // Sombra envolvente
             ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
@@ -1533,56 +1582,93 @@ export class RouteVideoGeneratorService {
             // Puntero triangular hacia el pin
             ctx.fillStyle = colorPin;
             ctx.beginPath();
-            if (flechaApuntaAbajo) {
+            if (flechaDir === 'abajo') {
               ctx.moveTo(pt.x, pt.y - 22);
               ctx.lineTo(pt.x - 7, tagY + tagH);
               ctx.lineTo(pt.x + 7, tagY + tagH);
-            } else {
+            } else if (flechaDir === 'arriba') {
               ctx.moveTo(pt.x, pt.y + 22);
               ctx.lineTo(pt.x - 7, tagY);
               ctx.lineTo(pt.x + 7, tagY);
+            } else if (flechaDir === 'derecha') {
+              ctx.moveTo(pt.x - 18, pt.y);
+              ctx.lineTo(tagX + tagW, pt.y - 6);
+              ctx.lineTo(tagX + tagW, pt.y + 6);
+            } else if (flechaDir === 'izquierda') {
+              ctx.moveTo(pt.x + 18, pt.y);
+              ctx.lineTo(tagX, pt.y - 6);
+              ctx.lineTo(tagX, pt.y + 6);
             }
             ctx.closePath();
             ctx.fill();
 
-            // Nombre de la ciudad en grande
-            ctx.fillStyle = '#ffffff';
-            ctx.font = 'bold 18px "Cinzel", "Outfit", "Segoe UI", sans-serif';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(nombreUpper, tagX + tagW / 2, tagY + tagH / 2);
+            // Textos dentro de la cartela
+            if (tieneSubtitulo) {
+              ctx.fillStyle = '#ffffff';
+              ctx.font = 'bold 15px "Outfit", "Segoe UI", sans-serif';
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(linea1.toUpperCase(), tagX + tagW / 2, tagY + 19);
+
+              ctx.fillStyle = idx === 0 ? '#38bdf8' : (idx === puntosClave.length - 1 ? '#facc15' : '#cbd5e1');
+              ctx.font = '600 13px "Outfit", "Segoe UI", sans-serif';
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(linea2, tagX + tagW / 2, tagY + 39);
+            } else {
+              ctx.fillStyle = '#ffffff';
+              ctx.font = 'bold 18px "Cinzel", "Outfit", "Segoe UI", sans-serif';
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(linea1.toUpperCase(), tagX + tagW / 2, tagY + tagH / 2);
+            }
 
             ctx.restore();
           });
         } else {
-          // Fallback a marcadores clásicos A y B si no hay lista de destinos
+          // Marcadores Punto Inicial (A) y Punto Final (B) con icono de vehículo
           const pInicio = proyectar(rawPoints[0].lat, rawPoints[0].lng);
           const pFin = proyectar(rawPoints[rawPoints.length - 1].lat, rawPoints[rawPoints.length - 1].lng);
 
           const dibujarPin = (p: { x: number; y: number }, color: string, label: string) => {
             ctx.save();
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+            ctx.shadowBlur = 12;
+            ctx.shadowOffsetY = 4;
+            // Disco exterior blanco
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 22, 0, Math.PI * 2);
+            ctx.fill();
+            // Disco interior coloreado
             ctx.fillStyle = color;
             ctx.beginPath();
             ctx.arc(p.x, p.y, 16, 0, Math.PI * 2);
             ctx.fill();
-            ctx.strokeStyle = '#ffffff';
-            ctx.lineWidth = 3;
-            ctx.stroke();
+            // Letra identificadora
             ctx.fillStyle = '#ffffff';
-            ctx.font = 'bold 14px sans-serif';
+            ctx.font = 'bold 16px sans-serif';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText(label, p.x, p.y);
+            ctx.fillText(label, p.x, p.y + 0.5);
             ctx.restore();
           };
 
-          dibujarPin(pInicio, '#10b981', 'A');
-          dibujarPin(pFin, '#ef4444', 'B');
+          dibujarPin(pInicio, '#15803d', 'A');
+          dibujarPin(pFin, '#dc2626', 'B');
+
+          // Icono del vehículo (coche/transporte) sobre el punto de llegada del recorrido
+          const emojiVehiculo = this.obtenerIconoTransporte(tipoTransporte || 'driving');
+          ctx.save();
+          ctx.font = '32px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'bottom';
+          ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+          ctx.shadowBlur = 8;
+          ctx.fillText(emojiVehiculo, pFin.x, pFin.y - 24);
+          ctx.restore();
         }
       }
-
-      // La cabecera visual y badges de telemetría son gestionados de forma dinámica
-      // y responsiva por la barra HTML del componente, por lo que no se queman textos estáticos en la imagen.
 
     } catch (err) {
       console.warn('⚠️ Error generando snapshot mapa:', err);

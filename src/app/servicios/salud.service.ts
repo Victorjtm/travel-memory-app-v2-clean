@@ -32,6 +32,9 @@ export interface HealthActivity {
   viaje_nombre?: string;
   actividad_nombre?: string;
   actividad_distancia_gps?: number;
+  actividad_pasos_gps?: number;
+  actividad_distancia_actual?: number;
+  actividad_pasos_actual?: number;
   splits?: HealthSplit[];
   tramos?: any[];
   tramos_data?: string;
@@ -144,7 +147,7 @@ export class SaludService {
     return this.http.delete(`${this.apiUrl}/body-metrics/${id}`);
   }
 
-  syncActivityWithHealth(activityId: number): Observable<any> {
-    return this.http.post(`${this.apiUrl}/sync-activity/${activityId}`, {});
+  syncActivityWithHealth(activityId: number, source: 'reloj' | 'gps' = 'reloj'): Observable<any> {
+    return this.http.post(`${this.apiUrl}/sync-activity/${activityId}`, { source });
   }
 }

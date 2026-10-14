@@ -422,6 +422,9 @@ export class SaludUploadModalComponent implements OnInit, OnChanges {
    * Pasos estimados que corresponden a la distancia registrada por el GPS
    */
   get pasosEstimadosGps(): number {
+    if (this.datosActividad?.actividad_pasos_gps && this.datosActividad.actividad_pasos_gps > 0) {
+      return this.datosActividad.actividad_pasos_gps;
+    }
     const gpsKm = this.datosActividad?.actividad_distancia_gps || 0;
     if (gpsKm <= 0) return 0;
     const zancada = this.zancadaReferenciaMetros;
@@ -647,17 +650,19 @@ export class SaludUploadModalComponent implements OnInit, OnChanges {
   aplicandoMetricas: boolean = false;
   mensajeExitoFijado: string = '';
 
-  aplicarMetricasRelojAActividad(): void {
+  aplicarMetricasRelojAActividad(source: 'reloj' | 'gps' = 'reloj'): void {
     if (!this.activityId || this.aplicandoMetricas) return;
     this.aplicandoMetricas = true;
     this.mensajeExitoFijado = '';
-    this.saludService.syncActivityWithHealth(this.activityId).subscribe({
+    this.saludService.syncActivityWithHealth(this.activityId, source).subscribe({
       next: (res) => {
         this.aplicandoMetricas = false;
         if (this.datosActividad) {
-          this.datosActividad.actividad_distancia_gps = res.distanciaKm;
+          this.datosActividad.actividad_distancia_actual = res.distanciaKm;
+          this.datosActividad.actividad_pasos_actual = res.pasos;
         }
-        this.mensajeExitoFijado = `¡Kilometraje del reloj (${res.distanciaKm} km) fijado con éxito en la actividad y el viaje!`;
+        const tipoLabel = source === 'gps' ? 'de la Aplicación / GPS' : 'del Reloj Xiaomi';
+        this.mensajeExitoFijado = `¡Kilometraje ${tipoLabel} (${res.distanciaKm} km) fijado con éxito en la actividad y el viaje!`;
         this.completado.emit(res);
         setTimeout(() => {
           this.mensajeExitoFijado = '';
@@ -665,7 +670,7 @@ export class SaludUploadModalComponent implements OnInit, OnChanges {
       },
       error: (err) => {
         this.aplicandoMetricas = false;
-        alert('Error al aplicar métricas del reloj: ' + (err.error?.error || err.message));
+        alert('Error al aplicar métricas: ' + (err.error?.error || err.message));
       }
     });
   }
