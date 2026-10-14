@@ -4399,6 +4399,8 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
         transportMode: mapa.tipoTransporteTramo || 'driving',
         transportSegments: mapa.transportSegments || [],
         distanciaKm: mapa.distanciaTramoKm || 0,
+        distanciaInicioTramoKm: mapa.distanciaInicioTramo != null ? mapa.distanciaInicioTramo : 0,
+        distanciaTotalViajeKm: this.distanciaTotalKm || 0,
         titulo: mapa.titulo || (esSubtramo ? `Recorrido Parada #${mapa.idParadaOrigen} ➔ #${mapa.idParadaDestino}` : 'Recorrido'),
         idParadaOrigen: mapa.idParadaOrigen,
         idParadaDestino: mapa.idParadaDestino,
@@ -8660,7 +8662,9 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
                 horaSalida: p.horaInicioTramo,
                 horaLlegada: p.horaFinTramo,
                 fecha: p.fecha,
-                transportSegments: p.transportSegments
+                transportSegments: p.transportSegments,
+                distanciaInicioTramoKm: p.distanciaInicioTramo != null ? p.distanciaInicioTramo : 0,
+                distanciaTotalViajeKm: this.distanciaTotalKm || 0
               }
             );
             const urlCompleta = urlSnapshot.startsWith('http') ? urlSnapshot : `${environment.apiUrl || 'http://localhost:3000'}${urlSnapshot.startsWith('/') ? '' : '/'}${urlSnapshot}`;

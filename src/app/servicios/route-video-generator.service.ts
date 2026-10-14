@@ -32,6 +32,10 @@ export interface RouteVideoOptions {
   horaSalida?: string;
   horaLlegada?: string;
   tipoMapa?: 'satelite' | 'calles';
+  /** Kilómetros acumulados desde el inicio del viaje hasta el Punto A */
+  distanciaInicioTramoKm?: number;
+  /** Kilómetros totales de todo el viaje */
+  distanciaTotalViajeKm?: number;
 }
 
 export interface ProgresoRenderizadoRuta {
@@ -598,7 +602,7 @@ export class RouteVideoGeneratorService {
   private dibujarFotograma(
     ctx: CanvasRenderingContext2D,
     fondoCanvas: HTMLCanvasElement,
-    points: Array<{ x: number; y: number; mode?: string; distAcum?: number }>,
+    points: Array<{ x: number; y: number; mode?: string; distAcum?: number; time?: Date | number }>,
     progress: number,
     width: number,
     height: number,
@@ -989,17 +993,107 @@ export class RouteVideoGeneratorService {
 
     // 7. HUD Vintage mejorado (panel superior izquierdo con telemetría)
     const totalKm = options.distanciaKm || 0;
-    const kmActual = totalKm * progress;
-    const duracionSeg = options.duracionSegundos || this.calcularDuracionDinamica(totalKm);
-    const elapsedSeg = duracionSeg * progress;
-    const velocidadKmh = duracionSeg > 0 ? (totalKm / duracionSeg) * 3600 : 0;
-    const modoEtiqueta = this.obtenerNombreModoTransporte(activeMode);
+    const kmInicioA = options.distanciaInicioTramoKm != null ? options.distanciaInicioTramoKm : 0;
+    const kmTotalViaje = (options.distanciaTotalViajeKm && options.distanciaTotalViajeKm > 0)
+      ? options.distanciaTotalViajeKm
+      : (kmInicioA + totalKm);
 
-    // Formatear cronómetro HH:MM:SS
-    const hh = Math.floor(elapsedSeg / 3600);
-    const mm = Math.floor((elapsedSeg % 3600) / 60);
-    const ss = Math.floor(elapsedSeg % 60);
+    // Helper de formateo de km para evitar ceros innecesarios (ej. 0.0, 3.36, 9.65)
+    const fmtKm = (v: number): string => {
+      if (v == null || isNaN(v)) return '0.0';
+      const s2 = v.toFixed(2);
+      return s2.endsWith('0') ? v.toFixed(1) : s2;
+    };
+
+    const strKmHastaA = fmtKm(kmInicioA);
+    const strKmTramo = fmtKm(totalKm);
+    const strKmTotalViaje = fmtKm(kmTotalViaje);
+    // Formato exacto solicitado por el usuario:
+    // "distancia punto inicial a punto A / distancia punto A a punto B - kilómetros totales"
+    const odometroTexto = `📍 ${strKmHastaA} / ${strKmTramo} - ${strKmTotalViaje} km`;
+
+    const modoEtiqueta = this.obtenerNombreModoTransporte(activeMode);
+    const modoLower = (activeMode || '').toLowerCase();
+
+    // ── Duración y velocidad reales según medio de transporte y marcas de tiempo ──
+    let duracionRealSeg = 0;
+    let velocidadRealKmh = 0;
+
+    // A) Intentar calcular la duración real a partir de horaSalida y horaLlegada
+    const parseHoraEnSeg = (hStr?: string): number | null => {
+      if (!hStr) return null;
+      const m = hStr.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+      if (!m) return null;
+      return parseInt(m[1], 10) * 3600 + parseInt(m[2], 10) * 60 + (m[3] ? parseInt(m[3], 10) : 0);
+    };
+
+    const sSalida = parseHoraEnSeg(options.horaSalida);
+    const sLlegada = parseHoraEnSeg(options.horaLlegada);
+    if (sSalida !== null && sLlegada !== null) {
+      let diff = sLlegada - sSalida;
+      if (diff < 0) diff += 24 * 3600; // paso por medianoche
+      if (diff >= 30 && diff <= 3600 * 24) {
+        duracionRealSeg = diff;
+      }
+    }
+
+    // B) Si no hay horas válidas, intentar con los timestamps de los puntos GPX
+    if (!duracionRealSeg && points.length > 1) {
+      const pIni = points[0];
+      const pFin = points[points.length - 1];
+      const tIni = pIni?.time instanceof Date ? pIni.time.getTime() : (typeof pIni?.time === 'number' ? pIni.time : undefined);
+      const tFin = pFin?.time instanceof Date ? pFin.time.getTime() : (typeof pFin?.time === 'number' ? pFin.time : undefined);
+      if (tIni && tFin && tFin > tIni) {
+        const diffMs = tFin - tIni;
+        const diffSec = diffMs > 1000000000 ? Math.round(diffMs / 1000) : Math.round(diffMs);
+        if (diffSec >= 30 && diffSec <= 3600 * 48) {
+          duracionRealSeg = diffSec;
+        }
+      }
+    }
+
+    // C) Velocidad de referencia estándar según modo de transporte si no hay duración o para sanear valores irreales
+    let velReferenciaKmh = 4.5; // Caminando por defecto
+    if (modoLower.includes('bici') || modoLower.includes('cycl')) {
+      velReferenciaKmh = 16.0;
+    } else if (modoLower.includes('car') || modoLower.includes('coche') || modoLower.includes('driving')) {
+      velReferenciaKmh = totalKm < 15 ? 42.0 : 75.0;
+    } else if (modoLower.includes('bus') || modoLower.includes('autobus')) {
+      velReferenciaKmh = 35.0;
+    } else if (modoLower.includes('tren') || modoLower.includes('train')) {
+      velReferenciaKmh = 90.0;
+    } else if (modoLower.includes('avion') || modoLower.includes('flight')) {
+      velReferenciaKmh = 650.0;
+    } else if (modoLower.includes('moto')) {
+      velReferenciaKmh = 50.0;
+    } else {
+      velReferenciaKmh = 4.5;
+    }
+
+    if (duracionRealSeg > 0 && totalKm > 0) {
+      velocidadRealKmh = (totalKm / duracionRealSeg) * 3600;
+      // Sanear valores absurdos (por ejemplo errores de GPS o de reloj que den velocidades irreales)
+      if (modoLower.includes('walk') || modoLower.includes('pie') || modoLower.includes('foot')) {
+        if (velocidadRealKmh < 1.0 || velocidadRealKmh > 10.0) {
+          velocidadRealKmh = velReferenciaKmh;
+          duracionRealSeg = Math.round((totalKm / velReferenciaKmh) * 3600);
+        }
+      } else if (velocidadRealKmh > 200 && !modoLower.includes('avion')) {
+        velocidadRealKmh = velReferenciaKmh;
+        duracionRealSeg = Math.round((totalKm / velReferenciaKmh) * 3600);
+      }
+    } else {
+      velocidadRealKmh = velReferenciaKmh;
+      duracionRealSeg = totalKm > 0 ? Math.round((totalKm / velReferenciaKmh) * 3600) : 300;
+    }
+
+    // Tiempo transcurrido real
+    const elapsedRealSeg = Math.round(duracionRealSeg * progress);
+    const hh = Math.floor(elapsedRealSeg / 3600);
+    const mm = Math.floor((elapsedRealSeg % 3600) / 60);
+    const ss = Math.floor(elapsedRealSeg % 60);
     const cronoStr = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+    const kmhStr = velocidadRealKmh < 10 ? velocidadRealKmh.toFixed(1) : Math.round(velocidadRealKmh).toString();
 
     // Formatear fecha del tramo (si disponible)
     let fechaStr = '';
@@ -1010,12 +1104,8 @@ export class RouteVideoGeneratorService {
       }
     }
 
-    const kmStr = totalKm < 5 ? kmActual.toFixed(2) : kmActual.toFixed(1);
-    const totStr = totalKm < 5 ? totalKm.toFixed(2) : totalKm.toFixed(1);
-    const kmhStr = velocidadKmh < 10 ? velocidadKmh.toFixed(1) : Math.round(velocidadKmh).toString();
-
     const tieneTitulo = Boolean(options.titulo && options.titulo.trim().length > 0);
-    const hudW = tieneTitulo ? 490 : 420;
+    const hudW = tieneTitulo ? 520 : 450;
     const hudH = tieneTitulo ? 122 : 96;
 
     ctx.save();
@@ -1056,8 +1146,8 @@ export class RouteVideoGeneratorService {
       }
       ctx.fillText(titTexto, 34, f0y);
 
-      // Badge dorado de distancia a la derecha
-      const badgeKm = `${totStr} km`;
+      // Badge dorado de distancia a la derecha (distancia del subtramo A -> B)
+      const badgeKm = `${strKmTramo} km`;
       ctx.font = 'bold 12.5px "Courier New", monospace';
       const bkW = ctx.measureText(badgeKm).width + 16;
       const bkX = 20 + hudW - bkW - 14;
@@ -1092,50 +1182,52 @@ export class RouteVideoGeneratorService {
 
     // Separador
     ctx.fillStyle = 'rgba(240,232,216,0.4)';
-    ctx.fillRect(185, f1y - 9, 1, 18);
+    ctx.fillRect(180, f1y - 9, 1, 18);
 
     // Fecha
     if (fechaStr) {
       ctx.fillStyle = '#c9b88a';
       ctx.font = '12px "Courier New", monospace';
-      ctx.fillText(`📅 ${fechaStr}`, 194, f1y);
+      ctx.fillText(`📅 ${fechaStr}`, 190, f1y);
     }
 
     // Separador
     ctx.fillStyle = 'rgba(240,232,216,0.4)';
-    ctx.fillRect(300, f1y - 9, 1, 18);
+    ctx.fillRect(305, f1y - 9, 1, 18);
 
     // Cronómetro
     ctx.fillStyle = '#7dffb0';
     ctx.font = 'bold 15px "Courier New", monospace';
-    ctx.fillText(`⏱ ${cronoStr}`, 310, f1y);
+    ctx.fillText(`⏱ ${cronoStr}`, 316, f1y);
 
     // ── Fila 2: Velocidad + Distancia + Porcentaje ─────────────────────────────
-    // Velocidad instantánea
+    // Velocidad instantánea real
     ctx.fillStyle = '#ffd060';
     ctx.font = 'bold 18px "Courier New", monospace';
     ctx.fillText(`${kmhStr}`, 34, f2y);
+    const velW = ctx.measureText(kmhStr).width;
     ctx.fillStyle = '#c9b88a';
     ctx.font = '11px "Courier New", monospace';
-    ctx.fillText('km/h', 34 + ctx.measureText(kmhStr).width + 3, f2y + 1);
+    ctx.fillText('km/h', 34 + velW + 3, f2y + 1);
 
     // Separador
+    const sep1X = Math.max(115, 34 + velW + ctx.measureText('km/h').width + 12);
     ctx.fillStyle = 'rgba(240,232,216,0.4)';
-    ctx.fillRect(120, f2y - 10, 1, 20);
+    ctx.fillRect(sep1X, f2y - 10, 1, 20);
 
-    // Distancia
+    // Distancia formateada (formato: [hasta A] / [A a B] - [total viaje] km)
     ctx.fillStyle = '#f0e8d8';
     ctx.font = '13px "Courier New", monospace';
-    ctx.fillText(`📍 ${kmStr} / ${totStr} km`, 128, f2y);
+    ctx.fillText(odometroTexto, sep1X + 10, f2y);
 
     // Separador
     ctx.fillStyle = 'rgba(240,232,216,0.4)';
-    ctx.fillRect(hudW - 90, f2y - 10, 1, 20);
+    ctx.fillRect(hudW - 85, f2y - 10, 1, 20);
 
     // Porcentaje
     ctx.fillStyle = '#c9b88a';
     ctx.font = 'bold 14px "Courier New", monospace';
-    ctx.fillText(`${Math.round(progress * 100)}%`, hudW - 82, f2y);
+    ctx.fillText(`${Math.round(progress * 100)}%`, hudW - 77, f2y);
 
     // ── Barra de progreso inferior ─────────────────────────────────────────────
     const barX = 20;
@@ -1517,6 +1609,8 @@ export class RouteVideoGeneratorService {
       trackGpx,
       transportMode: (tipoTransporte || 'walking') as any,
       distanciaKm: distanciaKm || (distAcum / 1000),
+      distanciaInicioTramoKm: optionsExtra?.distanciaInicioTramoKm != null ? optionsExtra.distanciaInicioTramoKm : 0,
+      distanciaTotalViajeKm: optionsExtra?.distanciaTotalViajeKm || 0,
       duracionSegundos: optionsExtra?.duracionSegundos,
       fecha: optionsExtra?.fecha,
       horaSalida: optionsExtra?.horaSalida,
