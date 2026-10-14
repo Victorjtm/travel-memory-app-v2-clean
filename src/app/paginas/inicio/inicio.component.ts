@@ -97,6 +97,11 @@ export class InicioComponent implements OnInit {
   progresoSubida = 0;
   mensajeProgreso = '';
 
+  // Opciones de fusión GPX Híbrido (Xiaomi + AudioPhotoApp Dynamics)
+  mostrarOpcionHibrida = false;
+  modoGpxImportacion: 'hibrido' | 'reloj' = 'hibrido';
+  resumenTramosTransporte = '';
+
   // Datos del modal de configuración
   destinoViaje = '';
   tipoActividadId: number | null = null;
@@ -359,6 +364,34 @@ export class InicioComponent implements OnInit {
         console.warn('⚠️ No se pudieron consultar viajes existentes:', errViajes);
       }
 
+      // Detectar si hay GPX del reloj Xiaomi
+      const watchGpx = this.archivosSeleccionados.find(f => {
+        const b = f.name.toLowerCase();
+        return b === 'recorrido_reloj.gpx' || b === 'recorrido_mifitness.gpx';
+      });
+
+      // Detectar tramos de transporte distintos de caminar en Modo Dynamics
+      const desglose = this.manifestData?.estadisticas?.desgloseTransporte || 
+                       this.manifestData?.estadisticas?.desglose_transporte || 
+                       this.manifestData?.desgloseTransporte || 
+                       this.manifestData?.desglose_transporte || [];
+
+      const tramosNoCaminar = Array.isArray(desglose) ? desglose.filter((d: any) => {
+        const tipo = (d.tipo || d.id || d.profileId || d.nombre || '').toLowerCase();
+        return tipo && !['walking', 'caminar', 'running', 'correr', 'fitness', 'a pie', 'a_pie', 'pie', 'walk'].includes(tipo);
+      }) : [];
+
+      if (watchGpx && this.esModoDynamics() && tramosNoCaminar.length > 0) {
+        this.mostrarOpcionHibrida = true;
+        this.modoGpxImportacion = 'hibrido';
+        this.resumenTramosTransporte = tramosNoCaminar.map((t: any) => t.nombre || t.tipo).join(', ');
+        console.log(`🔀 [Modo Dynamics] Detectados tramos de transporte (${this.resumenTramosTransporte}) y GPX de Reloj Xiaomi. Mostrando opción de ruta híbrida.`);
+      } else {
+        this.mostrarOpcionHibrida = false;
+        this.modoGpxImportacion = 'reloj';
+        this.resumenTramosTransporte = '';
+      }
+
       // Mostrar modal de configuración
       this.mostrarModalImport = true;
 
@@ -579,6 +612,9 @@ export class InicioComponent implements OnInit {
     this.viajesExistentesCoincidentes = [];
     this.viajeExistenteSeleccionadoId = null;
     this.modoImportacion = 'crear_viaje';
+    this.mostrarOpcionHibrida = false;
+    this.modoGpxImportacion = 'hibrido';
+    this.resumenTramosTransporte = '';
   }
 
   /**
@@ -651,6 +687,12 @@ export class InicioComponent implements OnInit {
       // Si se extrajeron vídeos por MTP en Modo Dynamics, enviarlos
       if (this.videosExtraidosMtp && this.videosExtraidosMtp.length > 0) {
         formData.append('videosMtpExtraidos', JSON.stringify(this.videosExtraidosMtp));
+      }
+
+      // Modo de importación GPX (Híbrido vs Solo Reloj)
+      if (this.mostrarOpcionHibrida) {
+        formData.append('modoGpxImportacion', this.modoGpxImportacion);
+        console.log(`🔀 [Importar] Modo de fusión GPX enviado: ${this.modoGpxImportacion}`);
       }
 
       // Añadir todos los archivos CON su ruta relativa preservada

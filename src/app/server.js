@@ -2578,6 +2578,299 @@ function obtenerSegundosActividad(act) {
 }
 
 /**
+ * 🕒 Normaliza marcas temporales de GPX de Mi Fitness / Reloj Xiaomi
+ * Corrige el desfase si los puntos fueron grabados con hora local pero etiquetados con 'Z' (UTC).
+ */
+function normalizarTimestampsGpxRelojContenido(gpxContent, horaInicioActividad, fechaRecorridoReal) {
+  if (!gpxContent || typeof gpxContent !== 'string') return gpxContent;
+  try {
+    const matchTrkptTime = gpxContent.match(/<trkpt[\s\S]*?<time>(.*?)<\/time>/);
+    if (matchTrkptTime && matchTrkptTime[1] && horaInicioActividad) {
+      const ptIso = matchTrkptTime[1];
+      const mTime = ptIso.match(/T(\d{2}):(\d{2})/);
+      const mAct = horaInicioActividad.match(/(\d{1,2}):(\d{2})/);
+      if (mTime && mAct) {
+        const ptHours = parseInt(mTime[1], 10);
+        const ptMins = parseInt(mTime[2], 10);
+        const actHours = parseInt(mAct[1], 10);
+        const actMins = parseInt(mAct[2], 10);
+        const ptTotal = ptHours * 60 + ptMins;
+        const actTotal = actHours * 60 + actMins;
+        if (Math.abs(ptTotal - actTotal) <= 15) {
+          const testDt = fechaRecorridoReal ? new Date(fechaRecorridoReal + 'T12:00:00') : new Date();
+          const tzOffsetHours = Math.round(-testDt.getTimezoneOffset() / 60);
+          if (tzOffsetHours > 0) {
+            const shiftMs = -tzOffsetHours * 3600 * 1000;
+            let countFixed = 0;
+            const fixedContent = gpxContent.replace(/(<trkpt[\s\S]*?<time>)([\d\-]+T[\d:]+(?:\.\d+)?Z?)(<\/time>)/g, (match, pre, tStr, suf) => {
+              countFixed++;
+              const dt = new Date(tStr);
+              return pre + new Date(dt.getTime() + shiftMs).toISOString() + suf;
+            });
+            console.log(`🕒 [NORMALIZAR GPX RELOJ] Corregido desfase local->UTC de Mi Fitness: ${countFixed} puntos desplazados -${tzOffsetHours}h a UTC real`);
+            return fixedContent;
+          }
+        }
+      }
+    }
+  } catch (errNorm) {
+    console.warn('⚠️ Error normalizando timestamps GPX reloj:', errNorm.message);
+  }
+  return gpxContent;
+}
+
+/**
+ * 🔀 Fusión inteligente de GPX Híbrido: Reloj Xiaomi (Caminata de alta precisión) + Audio-Foto Dynamics (Tramos de Vehículo/Transporte)
+ */
+function fusionarGpxHibrido(mobileGpxContent, watchGpxContent, manifestData) {
+  if (!mobileGpxContent || !watchGpxContent) {
+    return null;
+  }
+
+  // 1. Extraer todos los puntos del reloj Xiaomi
+  const watchPoints = [];
+  const ptWatchRegex = /<trkpt\b([^>]*?)>([\s\S]*?)<\/trkpt>/gi;
+  let matchW;
+  while ((matchW = ptWatchRegex.exec(watchGpxContent)) !== null) {
+    const attrs = matchW[1];
+    const inner = matchW[2];
+    const latM = attrs.match(/lat=["']([-0-9.]+)["']/i);
+    const lonM = attrs.match(/lon=["']([-0-9.]+)["']/i);
+    if (latM && lonM) {
+      const lat = parseFloat(latM[1]);
+      const lon = parseFloat(lonM[1]);
+      const eleM = inner.match(/<ele>([\s\S]*?)<\/ele>/i);
+      const timeM = inner.match(/<time>([\s\S]*?)<\/time>/i);
+      if (timeM && timeM[1]) {
+        const timeIso = timeM[1].trim();
+        const timeMs = new Date(timeIso).getTime();
+        if (!isNaN(timeMs)) {
+          watchPoints.push({
+            lat,
+            lon,
+            ele: eleM ? eleM[1].trim() : null,
+            timeIso,
+            timeMs
+          });
+        }
+      }
+    }
+  }
+  watchPoints.sort((a, b) => a.timeMs - b.timeMs);
+
+  // 2. Extraer segmentos y puntos de Audio-Foto (Modo Dynamics)
+  const segRegex = /<trkseg\b[^>]*>([\s\S]*?)<\/trkseg>/gi;
+  const segments = [];
+  let matchSeg;
+  while ((matchSeg = segRegex.exec(mobileGpxContent)) !== null) {
+    const segInner = matchSeg[1];
+    const segProfileM = segInner.match(/<(?:profileId|transportMode|mode)>([\s\S]*?)<\/(?:profileId|transportMode|mode)>/i);
+    const segProfile = segProfileM ? segProfileM[1].trim() : null;
+
+    const pts = [];
+    let matchP;
+    const ptSegRegex = /<trkpt\b([^>]*?)>([\s\S]*?)<\/trkpt>/gi;
+    while ((matchP = ptSegRegex.exec(segInner)) !== null) {
+      const attrs = matchP[1];
+      const pInner = matchP[2];
+      const latM = attrs.match(/lat=["']([-0-9.]+)["']/i);
+      const lonM = attrs.match(/lon=["']([-0-9.]+)["']/i);
+      if (latM && lonM) {
+        const lat = parseFloat(latM[1]);
+        const lon = parseFloat(lonM[1]);
+        const eleM = pInner.match(/<ele>([\s\S]*?)<\/ele>/i);
+        const timeM = pInner.match(/<time>([\s\S]*?)<\/time>/i);
+        const profM = pInner.match(/<(?:profileId|transportMode|mode)>([\s\S]*?)<\/(?:profileId|transportMode|mode)>/i);
+        const pProfile = profM ? profM[1].trim() : (segProfile || 'walking');
+        const timeIso = timeM ? timeM[1].trim() : null;
+        const timeMs = timeIso ? new Date(timeIso).getTime() : 0;
+        pts.push({
+          lat,
+          lon,
+          ele: eleM ? eleM[1].trim() : null,
+          timeIso,
+          timeMs,
+          profileId: pProfile
+        });
+      }
+    }
+
+    if (pts.length > 0) {
+      let curSub = { profileId: pts[0].profileId, points: [] };
+      for (const p of pts) {
+        if (p.profileId.toLowerCase() !== curSub.profileId.toLowerCase()) {
+          segments.push(curSub);
+          curSub = { profileId: p.profileId, points: [] };
+        }
+        curSub.points.push(p);
+      }
+      segments.push(curSub);
+    }
+  }
+
+  // Fallback si no tiene etiquetas trkseg
+  if (segments.length === 0) {
+    const pts = [];
+    let matchP;
+    const ptFlatRegex = /<trkpt\b([^>]*?)>([\s\S]*?)<\/trkpt>/gi;
+    while ((matchP = ptFlatRegex.exec(mobileGpxContent)) !== null) {
+      const attrs = matchP[1];
+      const pInner = matchP[2];
+      const latM = attrs.match(/lat=["']([-0-9.]+)["']/i);
+      const lonM = attrs.match(/lon=["']([-0-9.]+)["']/i);
+      if (latM && lonM) {
+        const lat = parseFloat(latM[1]);
+        const lon = parseFloat(lonM[1]);
+        const eleM = pInner.match(/<ele>([\s\S]*?)<\/ele>/i);
+        const timeM = pInner.match(/<time>([\s\S]*?)<\/time>/i);
+        const profM = pInner.match(/<(?:profileId|transportMode|mode)>([\s\S]*?)<\/(?:profileId|transportMode|mode)>/i);
+        const pProfile = profM ? profM[1].trim() : 'walking';
+        const timeIso = timeM ? timeM[1].trim() : null;
+        const timeMs = timeIso ? new Date(timeIso).getTime() : 0;
+        pts.push({
+          lat,
+          lon,
+          ele: eleM ? eleM[1].trim() : null,
+          timeIso,
+          timeMs,
+          profileId: pProfile
+        });
+      }
+    }
+    if (pts.length > 0) {
+      let curSub = { profileId: pts[0].profileId, points: [] };
+      for (const p of pts) {
+        if (p.profileId.toLowerCase() !== curSub.profileId.toLowerCase()) {
+          segments.push(curSub);
+          curSub = { profileId: p.profileId, points: [] };
+        }
+        curSub.points.push(p);
+      }
+      segments.push(curSub);
+    }
+  }
+
+  const esPedestre = (profileId) => {
+    const p = (profileId || '').toLowerCase().trim();
+    return ['walking', 'caminar', 'running', 'correr', 'fitness', 'a pie', 'a_pie', 'pie', 'walk'].includes(p);
+  };
+
+  // 3. Fusión tramo a tramo
+  const mergedSegments = [];
+  let tramosVehiculo = 0;
+  let tramosCaminata = 0;
+  let ptsVehiculo = 0;
+  let ptsCaminata = 0;
+
+  for (const seg of segments) {
+    const isPed = esPedestre(seg.profileId);
+    const validTimes = seg.points.filter(p => p.timeMs > 0).map(p => p.timeMs);
+    const startMs = validTimes.length > 0 ? Math.min(...validTimes) : 0;
+    const endMs = validTimes.length > 0 ? Math.max(...validTimes) : 0;
+
+    if (!isPed) {
+      // VEHÍCULO / TRANSPORTE -> MANTENER AUDIO-FOTO AL 100%
+      tramosVehiculo++;
+      ptsVehiculo += seg.points.length;
+      mergedSegments.push({
+        profileId: seg.profileId,
+        source: 'audio-photo-app',
+        points: seg.points
+      });
+    } else {
+      // CAMINATA A PIE -> PRIORIDAD AL RELOJ XIAOMI
+      const matchingWatchPts = (watchPoints.length > 0 && startMs > 0 && endMs > 0)
+        ? watchPoints.filter(wp => wp.timeMs >= (startMs - 25000) && wp.timeMs <= (endMs + 25000))
+        : [];
+
+      if (matchingWatchPts.length >= 3) {
+        tramosCaminata++;
+        ptsCaminata += matchingWatchPts.length;
+        mergedSegments.push({
+          profileId: seg.profileId || 'walking',
+          source: 'reloj-xiaomi',
+          points: matchingWatchPts.map(wp => ({
+            lat: wp.lat,
+            lon: wp.lon,
+            ele: wp.ele,
+            timeIso: wp.timeIso,
+            timeMs: wp.timeMs,
+            profileId: seg.profileId || 'walking'
+          }))
+        });
+      } else {
+        // Fallback a Audio-Foto si no hay suficientes puntos en el reloj
+        tramosCaminata++;
+        ptsCaminata += seg.points.length;
+        mergedSegments.push({
+          profileId: seg.profileId || 'walking',
+          source: 'audio-photo-app-fallback',
+          points: seg.points
+        });
+      }
+    }
+  }
+
+  // 4. Construir XML del GPX Híbrido resultante
+  const trackNombre = (manifestData?.nombre || 'Recorrido Híbrido').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  let xml = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="TravelMemoryApp_Hybrid_Xiaomi_Dynamics" xmlns="http://www.topografix.com/GPX/1/1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd">
+  <metadata>
+    <name>${trackNombre}</name>
+    <time>${new Date().toISOString()}</time>
+  </metadata>
+  <trk>
+    <name>${trackNombre}</name>
+`;
+
+  for (const mSeg of mergedSegments) {
+    if (mSeg.points.length === 0) continue;
+    xml += `    <trkseg>
+      <extensions>
+        <profileId>${mSeg.profileId}</profileId>
+        <transportMode>${mSeg.profileId}</transportMode>
+        <source>${mSeg.source}</source>
+      </extensions>\n`;
+
+    for (const pt of mSeg.points) {
+      xml += `      <trkpt lat="${pt.lat}" lon="${pt.lon}">\n`;
+      if (pt.ele !== null && pt.ele !== undefined) {
+        xml += `        <ele>${pt.ele}</ele>\n`;
+      }
+      if (pt.timeIso) {
+        xml += `        <time>${pt.timeIso}</time>\n`;
+      }
+      xml += `        <extensions>
+          <profileId>${pt.profileId}</profileId>
+          <transportMode>${pt.profileId}</transportMode>
+          <mode>${pt.profileId}</mode>
+          <routePhase>outbound</routePhase>
+        </extensions>\n`;
+      xml += `      </trkpt>\n`;
+    }
+    xml += `    </trkseg>\n`;
+  }
+
+  xml += `  </trk>
+</gpx>`;
+
+  const metricas = calcularMetricasDesdeGpxContenido(xml);
+
+  return {
+    gpxHibrido: xml,
+    metricas,
+    infoFusion: {
+      tramosVehiculo,
+      ptsVehiculo,
+      tramosCaminata,
+      ptsCaminata,
+      totalPuntos: (metricas ? metricas.puntos : 0),
+      totalKm: (metricas ? metricas.distanciaKm : 0)
+    }
+  };
+}
+
+/**
  * 📏 Extrae la distancia métrica real y duración precisa directamente de los puntos trkpt de un XML GPX
  */
 function calcularMetricasDesdeGpxContenido(gpxContent) {
@@ -5585,12 +5878,13 @@ app.get(['/actividades/:id/gpx', '/api/actividades/:id/gpx'], (req, res) => {
 
     // 1. Si ya existe un archivo GPX físico asociado
     if (actividad.rutaGpxCompleto) {
-      // Priorizar recorrido_reloj.gpx (reloj inteligente) si existe en la actividad
-      const watchGpxRelative = actividad.rutaGpxCompleto.replace('recorrido.gpx', 'recorrido_reloj.gpx');
-      const watchFilePath = path.join(uploadsPath, watchGpxRelative);
-      const filePath = path.join(uploadsPath, actividad.rutaGpxCompleto);
+      // Si existe recorrido_movil_original.gpx, significa que recorrido.gpx es la ruta híbrida procesada
+      const movilBackupRelative = actividad.rutaGpxCompleto.replace('recorrido.gpx', 'recorrido_movil_original.gpx');
+      const movilBackupPath = path.join(uploadsPath, movilBackupRelative);
+      const esHibrido = fs.existsSync(movilBackupPath);
 
-      const targetFile = fs.existsSync(watchFilePath) ? watchFilePath : filePath;
+      // Priorizar recorrido_reloj.gpx si existe en la actividad salvo que sea una ruta híbrida
+      const targetFile = (esHibrido || !fs.existsSync(watchFilePath)) ? filePath : watchFilePath;
       if (fs.existsSync(targetFile)) {
         res.setHeader('Content-Type', 'application/gpx+xml');
         res.setHeader('Content-Disposition', `attachment; filename="recorrido_${id}.gpx"`);
@@ -9534,8 +9828,9 @@ app.post('/import-tracking', (req, res, next) => {
     console.log('📍 DESTINO COMPLETO FINAL:', destinoCompleto);
 
     // ========================================================================
-    // 3.5. INSPECCIÓN Y CÁLCULO DE MÉTRICAS CANÓNICAS DE GPX (RELOJ > GENERAL)
+    // 3.5. INSPECCIÓN Y CÁLCULO DE MÉTRICAS CANÓNICAS DE GPX (HÍBRIDO / RELOJ / GENERAL)
     // ========================================================================
+    const modoGpxImportacion = (req.body.modoGpxImportacion || 'reloj').toLowerCase();
     const watchGpxUploaded = req.files ? req.files.find(f => {
       const b = path.basename(decodeURIComponent(f.originalname));
       return b === 'recorrido_reloj.gpx' || b === 'recorrido_mifitness.gpx';
@@ -9543,25 +9838,53 @@ app.post('/import-tracking', (req, res, next) => {
     const regularGpxUploaded = req.files ? req.files.find(f => path.basename(decodeURIComponent(f.originalname)) === 'recorrido.gpx') : null;
 
     let metricasGpxCanonico = null;
-    if (watchGpxUploaded && watchGpxUploaded.path && fs.existsSync(watchGpxUploaded.path)) {
+    let gpxHibridoGenerado = null;
+    let infoFusionHibrida = null;
+
+    const horaInicioRef = manifestData?.estadisticas?.horaInicio || manifestData?.hora_inicio || '00:00';
+
+    if (modoGpxImportacion === 'hibrido' && watchGpxUploaded && regularGpxUploaded && fs.existsSync(watchGpxUploaded.path) && fs.existsSync(regularGpxUploaded.path)) {
       try {
-        const rawContent = fs.readFileSync(watchGpxUploaded.path, 'utf8');
-        metricasGpxCanonico = calcularMetricasDesdeGpxContenido(rawContent);
-        if (metricasGpxCanonico && metricasGpxCanonico.distanciaKm > 0) {
-          console.log(`⌚ [GPX RELOJ] Métricas de alta precisión detectadas: ${metricasGpxCanonico.distanciaKm} km (${metricasGpxCanonico.distanciaMetros} m), ${metricasGpxCanonico.puntos} puntos.`);
+        console.log('🔀 [IMPORT GPX] Modo Híbrido solicitado por el usuario.');
+        const rawWatch = fs.readFileSync(watchGpxUploaded.path, 'utf8');
+        const rawRegular = fs.readFileSync(regularGpxUploaded.path, 'utf8');
+
+        // Normalizar timestamps del reloj Xiaomi si tiene desfase UTC/local
+        const watchNormalizado = normalizarTimestampsGpxRelojContenido(rawWatch, horaInicioRef, fechaRecorridoReal);
+
+        const fusionRes = fusionarGpxHibrido(rawRegular, watchNormalizado, manifestData);
+        if (fusionRes && fusionRes.gpxHibrido) {
+          gpxHibridoGenerado = fusionRes.gpxHibrido;
+          metricasGpxCanonico = fusionRes.metricas;
+          infoFusionHibrida = fusionRes.infoFusion;
+          console.log(`🔀 [GPX HÍBRIDO] Fusión completada con éxito: ${infoFusionHibrida.tramosVehiculo} tramos vehículo (${infoFusionHibrida.ptsVehiculo} pts), ${infoFusionHibrida.tramosCaminata} tramos caminata (${infoFusionHibrida.ptsCaminata} pts). Distancia híbrida: ${metricasGpxCanonico?.distanciaKm || 0} km.`);
         }
-      } catch (e) {
-        console.warn('⚠️ Error midiendo GPX del reloj:', e.message);
+      } catch (errFusion) {
+        console.error('❌ Error generando GPX híbrido, usando fallback:', errFusion.message);
       }
-    } else if (regularGpxUploaded && regularGpxUploaded.path && fs.existsSync(regularGpxUploaded.path)) {
-      try {
-        const rawContent = fs.readFileSync(regularGpxUploaded.path, 'utf8');
-        metricasGpxCanonico = calcularMetricasDesdeGpxContenido(rawContent);
-        if (metricasGpxCanonico && metricasGpxCanonico.distanciaKm > 0) {
-          console.log(`🗺️ [GPX GENERAL] Métricas del recorrido GPX: ${metricasGpxCanonico.distanciaKm} km (${metricasGpxCanonico.distanciaMetros} m), ${metricasGpxCanonico.puntos} puntos.`);
+    }
+
+    if (!metricasGpxCanonico) {
+      if (watchGpxUploaded && watchGpxUploaded.path && fs.existsSync(watchGpxUploaded.path)) {
+        try {
+          const rawContent = fs.readFileSync(watchGpxUploaded.path, 'utf8');
+          metricasGpxCanonico = calcularMetricasDesdeGpxContenido(rawContent);
+          if (metricasGpxCanonico && metricasGpxCanonico.distanciaKm > 0) {
+            console.log(`⌚ [GPX RELOJ] Métricas de alta precisión detectadas: ${metricasGpxCanonico.distanciaKm} km (${metricasGpxCanonico.distanciaMetros} m), ${metricasGpxCanonico.puntos} puntos.`);
+          }
+        } catch (e) {
+          console.warn('⚠️ Error midiendo GPX del reloj:', e.message);
         }
-      } catch (e) {
-        console.warn('⚠️ Error midiendo GPX general:', e.message);
+      } else if (regularGpxUploaded && regularGpxUploaded.path && fs.existsSync(regularGpxUploaded.path)) {
+        try {
+          const rawContent = fs.readFileSync(regularGpxUploaded.path, 'utf8');
+          metricasGpxCanonico = calcularMetricasDesdeGpxContenido(rawContent);
+          if (metricasGpxCanonico && metricasGpxCanonico.distanciaKm > 0) {
+            console.log(`🗺️ [GPX GENERAL] Métricas del recorrido GPX: ${metricasGpxCanonico.distanciaKm} km (${metricasGpxCanonico.distanciaMetros} m), ${metricasGpxCanonico.puntos} puntos.`);
+          }
+        } catch (e) {
+          console.warn('⚠️ Error midiendo GPX general:', e.message);
+        }
       }
     }
 
@@ -10372,42 +10695,17 @@ app.post('/import-tracking', (req, res, next) => {
     if (watchGpxFile) {
       const watchGpxDest = path.join(actividadPath, 'gpx', 'recorrido_reloj.gpx');
       fs.renameSync(watchGpxFile.path, watchGpxDest);
-      rutaGpxCompleto = path.relative(uploadsPath, watchGpxDest).replace(/\\/g, '/');
+      if (modoGpxImportacion !== 'hibrido' || !gpxHibridoGenerado) {
+        rutaGpxCompleto = path.relative(uploadsPath, watchGpxDest).replace(/\\/g, '/');
+      }
       console.log('⌚ GPX de alta precisión del reloj procesado (guardado en actividades/gpx/recorrido_reloj.gpx)');
 
       // 🕒 Normalización automática de marcas temporales de Mi Fitness / Reloj Xiaomi
       try {
         const gpxContent = fs.readFileSync(watchGpxDest, 'utf8');
-        const matchTrkptTime = gpxContent.match(/<trkpt[\s\S]*?<time>(.*?)<\/time>/);
-        if (matchTrkptTime && matchTrkptTime[1] && horaInicioActividad) {
-          const ptIso = matchTrkptTime[1];
-          const mTime = ptIso.match(/T(\d{2}):(\d{2})/);
-          const mAct = horaInicioActividad.match(/(\d{1,2}):(\d{2})/);
-          if (mTime && mAct) {
-            const ptHours = parseInt(mTime[1], 10);
-            const ptMins = parseInt(mTime[2], 10);
-            const actHours = parseInt(mAct[1], 10);
-            const actMins = parseInt(mAct[2], 10);
-            const ptTotal = ptHours * 60 + ptMins;
-            const actTotal = actHours * 60 + actMins;
-            // Si el tiempo en ISO coincide con la hora local (diferencia < 15 min),
-            // pero el GPX se etiquetó con 'Z', la hora en UTC real debe ser UTC = local - tzOffset
-            if (Math.abs(ptTotal - actTotal) <= 15) {
-              const testDt = fechaRecorridoReal ? new Date(fechaRecorridoReal + 'T12:00:00') : new Date();
-              const tzOffsetHours = Math.round(-testDt.getTimezoneOffset() / 60);
-              if (tzOffsetHours > 0) {
-                const shiftMs = -tzOffsetHours * 3600 * 1000;
-                let countFixed = 0;
-                const fixedContent = gpxContent.replace(/(<trkpt[\s\S]*?<time>)([\d\-]+T[\d:]+(?:\.\d+)?Z?)(<\/time>)/g, (match, pre, tStr, suf) => {
-                  countFixed++;
-                  const dt = new Date(tStr);
-                  return pre + new Date(dt.getTime() + shiftMs).toISOString() + suf;
-                });
-                fs.writeFileSync(watchGpxDest, fixedContent, 'utf8');
-                console.log(`🕒 [IMPORT GPX RELOJ] Corregido desfase local->UTC de Mi Fitness: ${countFixed} puntos desplazados -${tzOffsetHours}h a UTC real`);
-              }
-            }
-          }
+        const fixedContent = normalizarTimestampsGpxRelojContenido(gpxContent, horaInicioActividad, fechaRecorridoReal);
+        if (fixedContent !== gpxContent) {
+          fs.writeFileSync(watchGpxDest, fixedContent, 'utf8');
         }
       } catch (errNorm) {
         console.warn('⚠️ Error normalizando GPX del reloj:', errNorm.message);
@@ -10418,11 +10716,19 @@ app.post('/import-tracking', (req, res, next) => {
     const gpxFile = req.files.find(f => path.basename(decodeURIComponent(f.originalname)) === 'recorrido.gpx');
     if (gpxFile) {
       const gpxDest = path.join(actividadPath, 'gpx', 'recorrido.gpx');
-      fs.renameSync(gpxFile.path, gpxDest);
-      if (!rutaGpxCompleto) {
+      if (modoGpxImportacion === 'hibrido' && gpxHibridoGenerado) {
+        const movilBackupDest = path.join(actividadPath, 'gpx', 'recorrido_movil_original.gpx');
+        fs.renameSync(gpxFile.path, movilBackupDest);
+        fs.writeFileSync(gpxDest, gpxHibridoGenerado, 'utf8');
         rutaGpxCompleto = path.relative(uploadsPath, gpxDest).replace(/\\/g, '/');
+        console.log('🔀 [GPX HÍBRIDO] Guardado como recorrido canónico en actividades/gpx/recorrido.gpx (original móvil en recorrido_movil_original.gpx)');
+      } else {
+        fs.renameSync(gpxFile.path, gpxDest);
+        if (!rutaGpxCompleto) {
+          rutaGpxCompleto = path.relative(uploadsPath, gpxDest).replace(/\\/g, '/');
+        }
+        console.log('✅ GPX del recorrido procesado (guardado en actividades)');
       }
-      console.log('✅ GPX del recorrido procesado (guardado en actividades)');
     }
 
     // PNG COMPLETO - SOLO en actividades
