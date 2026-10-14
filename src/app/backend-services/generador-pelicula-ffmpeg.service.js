@@ -1293,6 +1293,25 @@ async function generarPeliculaViaje(viajeId, secuencia, configuracion = {}, info
           if (!localMedia || !fs.existsSync(localMedia)) return;
           const dur = esc.duracion || 5;
 
+          const esSubtramo = esc.esRecorridoSubtramo || esc.badgeOrden === 'Recorrido' || (esc.id && String(esc.id).startsWith('ruta-dibujo-'));
+
+          if (esSubtramo) {
+            // 🌟 Recorrido de tramo: la foto ya tiene la cartografía satélite, el avatar, los pines A y B con sus tarjetas flotantes y el HUD nativo idéntico a la app.
+            await runFFmpeg([
+              '-y',
+              '-loop', '1', '-t', String(dur), '-i', localMedia,
+              '-f', 'lavfi', '-t', String(dur), '-i', 'anullsrc=r=44100:cl=stereo',
+              '-vf', 'scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080',
+              '-c:v', 'libx264', '-preset', 'ultrafast', '-r', '30', '-pix_fmt', 'yuv420p',
+              '-c:a', 'aac', '-ar', '44100', '-ac', '2',
+              '-t', String(dur),
+              segPath
+            ]);
+
+            segmentosGenerados.push({ index: globalIdx, path: segPath, esc, tieneAudioPropio: false });
+            return;
+          }
+
           const headerSvgStr = generarSvgHeaderMapa(esc.titulo, esc.descripcion, esc.distanciaKm, esc.fecha, false, esc.origenDireccion, esc.destinoDireccion);
           const headerSvgBuf = Buffer.from(headerSvgStr);
           const headerPath = path.join(tmpDir, `modern_map_hdr_${globalIdx}.png`);

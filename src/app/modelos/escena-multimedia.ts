@@ -20,6 +20,7 @@ export interface EscenaMultimedia {
   esIntro3D?: boolean;
   esOutro3D?: boolean;
   esMapaAnimado?: boolean;
+  esRecorridoSubtramo?: boolean;
   trackGpx?: string;
   distanciaKm?: number;
   tipoTransporte?: string;

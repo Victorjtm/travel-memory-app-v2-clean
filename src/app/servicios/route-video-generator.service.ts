@@ -752,10 +752,10 @@ export class RouteVideoGeneratorService {
       }
 
       const hora = tipo === 'origen' ? options.horaSalida : options.horaLlegada;
-      const horaStr = hora ? ` · ${hora} h` : '';
+      const horaStr = hora ? ` - ${hora} h` : '';
       const badgeTexto = tipo === 'origen'
-        ? `🟢 PUNTO A · SALIDA${horaStr}`
-        : `🏁 PUNTO B · LLEGADA${horaStr}`;
+        ? `🟢 PUNTO A - SALIDA${horaStr}`
+        : `※ PUNTO B - LLEGADA${horaStr}`;
 
       ctx.save();
       // Tipografía de alta escala optimizada para pantallas pequeñas de smartphones
@@ -1014,24 +1014,70 @@ export class RouteVideoGeneratorService {
     const totStr = totalKm < 5 ? totalKm.toFixed(2) : totalKm.toFixed(1);
     const kmhStr = velocidadKmh < 10 ? velocidadKmh.toFixed(1) : Math.round(velocidadKmh).toString();
 
+    const tieneTitulo = Boolean(options.titulo && options.titulo.trim().length > 0);
+    const hudW = tieneTitulo ? 490 : 420;
+    const hudH = tieneTitulo ? 122 : 96;
+
     ctx.save();
-    // Panel HUD ampliado (2 filas de datos)
-    ctx.fillStyle = 'rgba(15, 12, 8, 0.82)'; // fondo oscuro semiopaco tipo dashcam
+    // Panel HUD ampliado (fondo oscuro semiopaco tipo dashcam)
+    ctx.fillStyle = 'rgba(15, 12, 8, 0.88)';
     ctx.strokeStyle = activeColor;
-    ctx.lineWidth = 2;
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
-    ctx.shadowBlur = 12;
-    ctx.shadowOffsetY = 4;
+    ctx.lineWidth = 2.5;
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetY = 5;
     ctx.beginPath();
-    ctx.roundRect(20, 16, 420, 96, 10);
+    ctx.roundRect(20, 16, hudW, hudH, 12);
     ctx.fill();
     ctx.stroke();
     ctx.restore();
 
     ctx.save();
 
+    const f0y = 35;
+    const f1y = tieneTitulo ? 63 : 38;
+    const f2y = tieneTitulo ? 93 : 68;
+    const barY = tieneTitulo ? 116 : 92;
+
+    if (tieneTitulo) {
+      // ── Fila 0: Título del recorrido + Badge dorado de km ─────────────────────
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 14.5px "Cinzel", "Outfit", "Segoe UI", sans-serif';
+
+      let titTexto = options.titulo!.toUpperCase();
+      const maxTitW = hudW - 130;
+      if (ctx.measureText(titTexto).width > maxTitW) {
+        while (ctx.measureText(titTexto + '…').width > maxTitW && titTexto.length > 5) {
+          titTexto = titTexto.slice(0, -1);
+        }
+        titTexto += '…';
+      }
+      ctx.fillText(titTexto, 34, f0y);
+
+      // Badge dorado de distancia a la derecha
+      const badgeKm = `${totStr} km`;
+      ctx.font = 'bold 12.5px "Courier New", monospace';
+      const bkW = ctx.measureText(badgeKm).width + 16;
+      const bkX = 20 + hudW - bkW - 14;
+      ctx.fillStyle = 'rgba(212, 175, 55, 0.22)';
+      ctx.beginPath();
+      ctx.roundRect(bkX, f0y - 10, bkW, 20, 10);
+      ctx.fill();
+      ctx.strokeStyle = '#d4af37';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.fillStyle = '#facc15';
+      ctx.textAlign = 'center';
+      ctx.fillText(badgeKm, bkX + bkW / 2, f0y + 0.5);
+
+      // Línea separadora tenue bajo el título
+      ctx.fillStyle = 'rgba(240, 232, 216, 0.2)';
+      ctx.fillRect(34, f0y + 13, hudW - 28, 1);
+    }
+
     // ── Fila 1: Icono + Modo + Fecha + Cronómetro ─────────────────────────────
-    const f1y = 38;
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
 
@@ -1064,9 +1110,7 @@ export class RouteVideoGeneratorService {
     ctx.font = 'bold 15px "Courier New", monospace';
     ctx.fillText(`⏱ ${cronoStr}`, 310, f1y);
 
-    // ── Fila 2: Velocidad + Distancia + Barra de progreso ─────────────────────
-    const f2y = 68;
-
+    // ── Fila 2: Velocidad + Distancia + Porcentaje ─────────────────────────────
     // Velocidad instantánea
     ctx.fillStyle = '#ffd060';
     ctx.font = 'bold 18px "Courier New", monospace';
@@ -1086,17 +1130,16 @@ export class RouteVideoGeneratorService {
 
     // Separador
     ctx.fillStyle = 'rgba(240,232,216,0.4)';
-    ctx.fillRect(310, f2y - 10, 1, 20);
+    ctx.fillRect(hudW - 90, f2y - 10, 1, 20);
 
     // Porcentaje
     ctx.fillStyle = '#c9b88a';
     ctx.font = 'bold 14px "Courier New", monospace';
-    ctx.fillText(`${Math.round(progress * 100)}%`, 318, f2y);
+    ctx.fillText(`${Math.round(progress * 100)}%`, hudW - 82, f2y);
 
     // ── Barra de progreso inferior ─────────────────────────────────────────────
-    const barY = 92;
     const barX = 20;
-    const barW = 420;
+    const barW = hudW;
     const barH = 6;
     ctx.fillStyle = 'rgba(255,255,255,0.12)';
     ctx.fillRect(barX, barY, barW, barH);
@@ -1285,22 +1328,38 @@ export class RouteVideoGeneratorService {
     tipo: 'general' | 'itinerario' | 'subtramo' = 'general',
     itinerarioId?: number,
     puntosClave?: PuntoClaveMapa[],
-    tipoMapa: 'satelite' | 'calles' = 'calles',
+    tipoMapa: 'satelite' | 'calles' = 'satelite',
     nombreArchivoCustom?: string,
-    tipoTransporte: string = 'driving'
+    tipoTransporte: string = 'driving',
+    optionsExtra?: any
   ): Promise<string> {
     const canvas = document.createElement('canvas');
     canvas.width = 1920;
     canvas.height = 1080;
     const ctx = canvas.getContext('2d')!;
 
-    await this.renderizarSnapshotMapaEnCanvas(canvas, ctx, trackGpx, titulo, subtitulo, distanciaKm, 1920, 1080, puntosClave, tipoMapa, tipoTransporte);
+    if (tipo === 'subtramo') {
+      await this.renderizarSnapshotSubtramoEnCanvas(
+        canvas,
+        ctx,
+        trackGpx,
+        titulo,
+        distanciaKm,
+        1920,
+        1080,
+        tipoTransporte,
+        tipoMapa || 'satelite',
+        optionsExtra
+      );
+    } else {
+      await this.renderizarSnapshotMapaEnCanvas(canvas, ctx, trackGpx, titulo, subtitulo, distanciaKm, 1920, 1080, puntosClave, tipoMapa, tipoTransporte);
+    }
 
     const blob = await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob((b) => {
         if (b) resolve(b);
         else reject(new Error('Error generando blob del snapshot de mapa'));
-      }, 'image/jpeg', 0.92);
+      }, 'image/jpeg', 0.94);
     });
 
     const fileName = nombreArchivoCustom || (
@@ -1321,6 +1380,167 @@ export class RouteVideoGeneratorService {
     );
 
     return resp.url;
+  }
+
+  /**
+   * 🌟 Renderiza un snapshot de alta fidelidad para subtramos/recorridos
+   * Idéntico al último fotograma de la animación: Satélite Esri, trazado verde con halo blanco,
+   * tarjeta flotante de Salida (Punto A), tarjeta de Llegada (Punto B), avatar del vehículo/caminante
+   * y panel HUD vintage de telemetría superior.
+   */
+  public async renderizarSnapshotSubtramoEnCanvas(
+    canvas: HTMLCanvasElement,
+    ctx: CanvasRenderingContext2D,
+    trackGpx: string,
+    titulo: string,
+    distanciaKm?: number,
+    width: number = 1920,
+    height: number = 1080,
+    tipoTransporte: string = 'driving',
+    tipoMapa: 'satelite' | 'calles' = 'satelite',
+    optionsExtra?: any
+  ): Promise<void> {
+    if (!trackGpx || trackGpx.trim() === '') return;
+
+    let points = this.gpxService.parseGpx(trackGpx);
+    if (!points || points.length === 0) return;
+
+    if (optionsExtra?.transportSegments && optionsExtra.transportSegments.length > 0) {
+      points = this.gpxService.applyTransportSegments(points, optionsExtra.transportSegments);
+    }
+    points = this.densificarSaltosGps(points, 80);
+
+    let distAcum = 0;
+    points[0].distAcum = 0;
+    for (let i = 1; i < points.length; i++) {
+      const d = this.gpxService.getDistance(points[i - 1].lat, points[i - 1].lng, points[i].lat, points[i].lng);
+      distAcum += d;
+      points[i].distAcum = distAcum;
+    }
+
+    // 0. Asegurar información estructurada de Salida (Punto A) y Llegada (Punto B)
+    let infoOrigen = optionsExtra?.origenInfo;
+    let infoDestino = optionsExtra?.destinoInfo;
+
+    if (!infoOrigen && points.length > 0) {
+      if (optionsExtra?.origenDireccion) {
+        infoOrigen = this.geocodificacionService.parsearDireccionTexto(optionsExtra.origenDireccion);
+      } else {
+        try {
+          infoOrigen = await this.geocodificacionService.obtenerInfoUbicacionPunto(points[0].lat, points[0].lng);
+        } catch (e) {}
+      }
+    }
+
+    if (!infoDestino && points.length > 0) {
+      const pUltimo = points[points.length - 1];
+      if (optionsExtra?.destinoDireccion) {
+        infoDestino = this.geocodificacionService.parsearDireccionTexto(optionsExtra.destinoDireccion);
+      } else {
+        try {
+          infoDestino = await this.geocodificacionService.obtenerInfoUbicacionPunto(pUltimo.lat, pUltimo.lng);
+        } catch (e) {}
+      }
+    }
+
+    // 1. Calcular Bounding Box Geográfico
+    let minLat = Infinity, maxLat = -Infinity;
+    let minLng = Infinity, maxLng = -Infinity;
+    for (const p of points) {
+      if (p.lat < minLat) minLat = p.lat;
+      if (p.lat > maxLat) maxLat = p.lat;
+      if (p.lng < minLng) minLng = p.lng;
+      if (p.lng > maxLng) maxLng = p.lng;
+    }
+
+    const centerLat = (minLat + maxLat) / 2;
+    const centerLng = (minLng + maxLng) / 2;
+
+    const padX = 75;
+    const padTop = 115;
+    const padBottom = 75;
+    const availW = width - 2 * padX;
+    const availH = height - (padTop + padBottom);
+
+    const latLngToWorld = (lat: number, lng: number, z: number) => {
+      const scale = 256 * Math.pow(2, z);
+      const x = ((lng + 180) / 360) * scale;
+      const safeLat = Math.max(-85.05112878, Math.min(85.05112878, lat));
+      const latRad = (safeLat * Math.PI) / 180;
+      const y = (1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) * 0.5 * scale;
+      return { x, y };
+    };
+
+    let bestZoom = 17;
+    for (let z = 17; z >= 4; z--) {
+      const pMin = latLngToWorld(minLat, minLng, z);
+      const pMax = latLngToWorld(maxLat, maxLng, z);
+      const spanW = Math.abs(pMax.x - pMin.x);
+      const spanH = Math.abs(pMax.y - pMin.y);
+      if (spanW <= availW && spanH <= availH) {
+        bestZoom = z;
+        break;
+      }
+    }
+
+    const centerWorld = latLngToWorld(centerLat, centerLng, bestZoom);
+    const offsetYCentro = (padTop - padBottom) / 2;
+    const proyectar = (lat: number, lng: number) => {
+      const w = latLngToWorld(lat, lng, bestZoom);
+      return {
+        x: Math.round(width / 2 + (w.x - centerWorld.x)),
+        y: Math.round((height / 2 + offsetYCentro) + (w.y - centerWorld.y))
+      };
+    };
+
+    const canvasPoints = points.map(p => ({
+      ...proyectar(p.lat, p.lng),
+      time: p.time,
+      ele: p.ele,
+      mode: p.mode || tipoTransporte || 'walking',
+      distAcum: p.distAcum
+    }));
+
+    // Pre-cargar tiles Satélite de Esri World Imagery
+    await this.cargarTilesFondo(ctx, centerWorld, bestZoom, width, height, tipoMapa || 'satelite');
+
+    const fondoCanvas = document.createElement('canvas');
+    fondoCanvas.width = width;
+    fondoCanvas.height = height;
+    const fondoCtx = fondoCanvas.getContext('2d')!;
+    fondoCtx.drawImage(canvas, 0, 0);
+
+    const transportIcon = this.obtenerIconoTransporte(tipoTransporte || 'walking');
+    const colorRuta = this.obtenerColorTransporte(tipoTransporte || 'walking');
+
+    const options: RouteVideoOptions = {
+      trackGpx,
+      transportMode: (tipoTransporte || 'walking') as any,
+      distanciaKm: distanciaKm || (distAcum / 1000),
+      duracionSegundos: optionsExtra?.duracionSegundos,
+      fecha: optionsExtra?.fecha,
+      horaSalida: optionsExtra?.horaSalida,
+      horaLlegada: optionsExtra?.horaLlegada,
+      origenDireccion: optionsExtra?.origenDireccion,
+      destinoDireccion: optionsExtra?.destinoDireccion,
+      titulo: titulo,
+      tipoMapa: tipoMapa || 'satelite'
+    };
+
+    // Renderizado del fotograma completo de llegada (progreso 1.0)
+    this.dibujarFotograma(
+      ctx,
+      fondoCanvas,
+      canvasPoints,
+      1.0,
+      width,
+      height,
+      colorRuta,
+      transportIcon,
+      options,
+      infoOrigen,
+      infoDestino
+    );
   }
 
   /**

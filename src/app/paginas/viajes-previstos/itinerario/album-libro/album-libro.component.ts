@@ -8617,38 +8617,58 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
             }
           }
         } else if (p.esMapaAnimado && p.trackGpx) {
-          // El usuario solicitó el dibujo estático del recorrido con puntos A y B y vehículo, sin animación, formato calles
-          if (!p.urlMapaRenderizado || p.urlMapaRenderizado.trim() === '') {
-            this.progresoVideo = {
-              fase: 'generando',
-              porcentaje: 4,
-              mensaje: `Generando dibujo del recorrido: ${p.titulo || 'tramo'}...`
-            };
-            this.cdr.detectChanges();
-            try {
-              const tit = p.titulo || `RECORRIDO: Parada #${p.idParadaOrigen || 1} ➔ #${p.idParadaDestino || 2}`;
-              const sub = p.descripcion || (p.distanciaTramoKm ? `Distancia: ${p.distanciaTramoKm.toFixed(1)} km` : '');
-              const customName = `mapa_ruta_${p.actividadId || 'act'}_${p.idParadaOrigen || 0}_${p.idParadaDestino || 0}.jpg`;
-              const urlSnapshot = await this.routeVideoGeneratorService.generarYSubirSnapshotMapa(
-                viajeId,
-                p.trackGpx,
-                tit,
-                sub,
-                p.distanciaTramoKm,
-                'subtramo',
-                p.itinerarioId,
-                undefined,
-                'calles',
-                customName,
-                p.tipoTransporteTramo || 'driving'
-              );
-              const urlCompleta = urlSnapshot.startsWith('http') ? urlSnapshot : `${environment.apiUrl || 'http://localhost:3000'}${urlSnapshot.startsWith('/') ? '' : '/'}${urlSnapshot}`;
-              p.urlMapaRenderizado = urlCompleta;
-              p.url = urlCompleta;
-              console.log(`🗺️ [VideoViaje] Dibujo de ruta estático incorporado a la película: ${p.url}`);
-            } catch (rutaErr) {
-              console.warn('⚠️ No se pudo generar snapshot del dibujo de ruta:', rutaErr);
+          // El usuario solicitó el dibujo estático del recorrido con puntos A y B y vehículo, formato satélite de alta fidelidad
+          this.progresoVideo = {
+            fase: 'generando',
+            porcentaje: 4,
+            mensaje: `Generando foto satelital del recorrido: ${p.titulo || 'tramo'}...`
+          };
+          this.cdr.detectChanges();
+          try {
+            const idOrig = p.idParadaOrigen != null ? p.idParadaOrigen : 0;
+            const idDest = p.idParadaDestino != null ? p.idParadaDestino : 1;
+            const tit = p.titulo || `RECORRIDO: Parada #${idOrig} ➔ #${idDest}`;
+            const sub = p.descripcion || (p.distanciaTramoKm ? `Distancia: ${p.distanciaTramoKm.toFixed(1)} km` : '');
+            const customName = `mapa_ruta_${p.actividadId || 'act'}_${idOrig}_${idDest}.jpg`;
+
+            let origInfo = p.origenInfo;
+            if (!origInfo && p.origenDireccion) {
+              origInfo = this.geocodificacionService.parsearDireccionTexto(p.origenDireccion);
             }
+            let destInfo = p.destinoInfo;
+            if (!destInfo && p.destinoDireccion) {
+              destInfo = this.geocodificacionService.parsearDireccionTexto(p.destinoDireccion);
+            }
+
+            const urlSnapshot = await this.routeVideoGeneratorService.generarYSubirSnapshotMapa(
+              viajeId,
+              p.trackGpx,
+              tit,
+              sub,
+              p.distanciaTramoKm,
+              'subtramo',
+              p.itinerarioId,
+              undefined,
+              'satelite', // 🌟 Satélite ortofoto en alta resolución idéntico a la app
+              customName,
+              p.tipoTransporteTramo || 'driving',
+              {
+                origenInfo: origInfo,
+                destinoInfo: destInfo,
+                origenDireccion: p.origenDireccion,
+                destinoDireccion: p.destinoDireccion,
+                horaSalida: p.horaInicioTramo,
+                horaLlegada: p.horaFinTramo,
+                fecha: p.fecha,
+                transportSegments: p.transportSegments
+              }
+            );
+            const urlCompleta = urlSnapshot.startsWith('http') ? urlSnapshot : `${environment.apiUrl || 'http://localhost:3000'}${urlSnapshot.startsWith('/') ? '' : '/'}${urlSnapshot}`;
+            p.urlMapaRenderizado = urlCompleta;
+            p.url = urlCompleta;
+            console.log(`🗺️ [VideoViaje] Foto de ruta satélite de alta fidelidad incorporada a la película: ${p.url}`);
+          } catch (rutaErr) {
+            console.warn('⚠️ No se pudo generar snapshot del dibujo de ruta:', rutaErr);
           }
         }
       }
@@ -8902,15 +8922,16 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
           });
         }
       } else if (p.esMapaAnimado) {
-        // En MP4 el usuario solicita el dibujo estático del recorrido con punto A, punto B y vehículo, formato calles
+        // En MP4 foto de alta fidelidad del recorrido en satélite con puntos A y B, avatar y HUD
         const mapaUrl = p.urlMapaRenderizado || p.url;
         if (mapaUrl && mapaUrl.trim().length > 0) {
           secuencia.push({
             id: `ruta-dibujo-${p.idParadaOrigen || 0}-${p.idParadaDestino || 0}-${index}`,
             tipo: 'mapa_resumen',
+            esRecorridoSubtramo: true,
             url: mapaUrl,
             duracion: 4.5,
-            titulo: p.titulo || `Recorrido Parada #${p.idParadaOrigen || 1} ➔ #${p.idParadaDestino || 2}`,
+            titulo: p.titulo || `Recorrido Parada #${p.idParadaOrigen || 0} ➔ #${p.idParadaDestino || 1}`,
             descripcion: p.descripcion || (p.distanciaTramoKm ? `Distancia: ${p.distanciaTramoKm.toFixed(1)} km` : ''),
             fecha: fechaHora.fecha,
             hora: fechaHora.hora,
