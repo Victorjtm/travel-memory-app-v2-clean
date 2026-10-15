@@ -3150,6 +3150,8 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
               transportMode: pag.tipoTransporteTramo || 'driving',
               transportSegments: pag.transportSegments || [],
               distanciaKm: pag.distanciaTramoKm || 0,
+              distanciaInicioTramoKm: pag.distanciaInicioTramo != null ? pag.distanciaInicioTramo : 0,
+              distanciaTotalViajeKm: this.distanciaTotalKm || 0,
               titulo: pag.titulo || `Recorrido Parada #${pag.idParadaOrigen} ➔ #${pag.idParadaDestino}`,
               idParadaOrigen: pag.idParadaOrigen,
               idParadaDestino: pag.idParadaDestino,
@@ -4341,6 +4343,8 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
             transportMode: pag.tipoTransporteTramo || 'driving',
             transportSegments: pag.transportSegments || [],
             distanciaKm: pag.distanciaTramoKm || 0,
+            distanciaInicioTramoKm: pag.distanciaInicioTramo != null ? pag.distanciaInicioTramo : 0,
+            distanciaTotalViajeKm: this.distanciaTotalKm || 0,
             titulo: pag.titulo || `Recorrido Parada #${pag.idParadaOrigen} ➞ #${pag.idParadaDestino}`,
             idParadaOrigen: pag.idParadaOrigen,
             idParadaDestino: pag.idParadaDestino,
@@ -7953,10 +7957,10 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
     console.log('✅ Precarga de ubicaciones completada');
   }
 
-  obtenerUbicacionCercana(lat?: number, lng?: number): string | null {
+  obtenerUbicacionCercana(lat?: number, lng?: number, radioMaximoMetros: number = 80): string | null {
     if (lat == null || lng == null || !this.ubicacionesCache || this.ubicacionesCache.size === 0) return null;
     let mejorUbicacion: string | null = null;
-    let menorDistancia = Infinity;
+    let menorDistanciaMetros = Infinity;
 
     this.ubicacionesCache.forEach((nombre, key) => {
       if (!nombre || nombre === 'Ubicación') return;
@@ -7965,16 +7969,20 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
         const cLat = parseFloat(partes[0]);
         const cLng = parseFloat(partes[1]);
         if (!isNaN(cLat) && !isNaN(cLng)) {
-          const d = Math.hypot(lat - cLat, lng - cLng);
-          if (d < menorDistancia) {
-            menorDistancia = d;
+          // Distancia métrica proyectada en metros (1° latitud ≈ 111.139 km)
+          const dLatM = (lat - cLat) * 111139;
+          const dLngM = (lng - cLng) * 111139 * Math.cos((lat * Math.PI) / 180);
+          const dMetros = Math.hypot(dLatM, dLngM);
+          if (dMetros < menorDistanciaMetros) {
+            menorDistanciaMetros = dMetros;
             mejorUbicacion = nombre;
           }
         }
       }
     });
 
-    if (menorDistancia < 0.02) { // Coincidencia dentro de radio cercano
+    // Coincidencia dentro de radio cercano estricto (máximo 80 metros para evitar falsos positivos de otros barrios)
+    if (menorDistanciaMetros <= radioMaximoMetros) {
       return mejorUbicacion;
     }
     return null;
@@ -8637,9 +8645,20 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
             if (!origInfo && p.origenDireccion) {
               origInfo = this.geocodificacionService.parsearDireccionTexto(p.origenDireccion);
             }
+            if (!origInfo && p.coordenadasOrigen?.lat != null) {
+              try {
+                origInfo = await this.geocodificacionService.obtenerInfoUbicacionPunto(p.coordenadasOrigen.lat, p.coordenadasOrigen.lng);
+              } catch (e) {}
+            }
+
             let destInfo = p.destinoInfo;
             if (!destInfo && p.destinoDireccion) {
               destInfo = this.geocodificacionService.parsearDireccionTexto(p.destinoDireccion);
+            }
+            if (!destInfo && p.coordenadasDestino?.lat != null) {
+              try {
+                destInfo = await this.geocodificacionService.obtenerInfoUbicacionPunto(p.coordenadasDestino.lat, p.coordenadasDestino.lng);
+              } catch (e) {}
             }
 
             const urlSnapshot = await this.routeVideoGeneratorService.generarYSubirSnapshotMapa(
