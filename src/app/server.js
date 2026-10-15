@@ -5878,6 +5878,10 @@ app.get(['/actividades/:id/gpx', '/api/actividades/:id/gpx'], (req, res) => {
 
     // 1. Si ya existe un archivo GPX físico asociado
     if (actividad.rutaGpxCompleto) {
+      const filePath = path.join(uploadsPath, actividad.rutaGpxCompleto);
+      const watchGpxRelative = actividad.rutaGpxCompleto.replace('recorrido.gpx', 'recorrido_reloj.gpx');
+      const watchFilePath = path.join(uploadsPath, watchGpxRelative);
+
       // Si existe recorrido_movil_original.gpx, significa que recorrido.gpx es la ruta híbrida procesada
       const movilBackupRelative = actividad.rutaGpxCompleto.replace('recorrido.gpx', 'recorrido_movil_original.gpx');
       const movilBackupPath = path.join(uploadsPath, movilBackupRelative);
