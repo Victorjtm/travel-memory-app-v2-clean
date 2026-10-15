@@ -206,6 +206,17 @@
                     </div>
                   </div>
                 </label>
+                <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; padding: 10px 12px; border-radius: 6px; border: 1px solid #e5e7eb; transition: all 0.2s;" [style.border-color]="modoGpxImportacion === 'audiofoto' ? '#2563eb' : '#e5e7eb'" [style.background]="modoGpxImportacion === 'audiofoto' ? 'rgba(37, 99, 235, 0.08)' : 'white'">
+                  <input type="radio" name="modoGpxImportacion" value="audiofoto" [(ngModel)]="modoGpxImportacion" style="margin-top: 3px;">
+                  <div>
+                    <strong style="color: #065f46; font-size: 0.9rem;">
+                      <i class="fa-solid fa-mobile-screen-button" style="color: #059669; margin-right: 4px;"></i>Solo Audio-Foto (Móvil)
+                    </strong>
+                    <div style="font-size: 0.8rem; color: #4b5563; margin-top: 2px;">
+                      Importa directamente el trazado generado por el móvil (Audio-Foto), ignorando el reloj Xiaomi.
+                    </div>
+                  </div>
+                </label>
               </div>
             </div>
           </div>

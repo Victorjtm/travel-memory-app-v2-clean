@@ -51,7 +51,7 @@ export class ViajesPrevistosComponent implements OnInit {
 
   // Opciones de fusión GPX Híbrido (Xiaomi + AudioPhotoApp Dynamics)
   mostrarOpcionHibrida = false;
-  modoGpxImportacion: 'hibrido' | 'reloj' = 'hibrido';
+  modoGpxImportacion: 'hibrido' | 'reloj' | 'audiofoto' = 'hibrido';
   resumenTramosTransporte = '';
 
   destinoViaje = '';

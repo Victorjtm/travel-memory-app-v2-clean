@@ -5879,20 +5879,17 @@ app.get(['/actividades/:id/gpx', '/api/actividades/:id/gpx'], (req, res) => {
     // 1. Si ya existe un archivo GPX físico asociado
     if (actividad.rutaGpxCompleto) {
       const filePath = path.join(uploadsPath, actividad.rutaGpxCompleto);
-      const watchGpxRelative = actividad.rutaGpxCompleto.replace('recorrido.gpx', 'recorrido_reloj.gpx');
-      const watchFilePath = path.join(uploadsPath, watchGpxRelative);
-
-      // Si existe recorrido_movil_original.gpx, significa que recorrido.gpx es la ruta híbrida procesada
-      const movilBackupRelative = actividad.rutaGpxCompleto.replace('recorrido.gpx', 'recorrido_movil_original.gpx');
-      const movilBackupPath = path.join(uploadsPath, movilBackupRelative);
-      const esHibrido = fs.existsSync(movilBackupPath);
-
-      // Priorizar recorrido_reloj.gpx si existe en la actividad salvo que sea una ruta híbrida
-      const targetFile = (esHibrido || !fs.existsSync(watchFilePath)) ? filePath : watchFilePath;
-      if (fs.existsSync(targetFile)) {
+      if (fs.existsSync(filePath)) {
         res.setHeader('Content-Type', 'application/gpx+xml');
         res.setHeader('Content-Disposition', `attachment; filename="recorrido_${id}.gpx"`);
-        return res.sendFile(targetFile);
+        return res.sendFile(filePath);
+      }
+      const watchGpxRelative = actividad.rutaGpxCompleto.replace('recorrido.gpx', 'recorrido_reloj.gpx');
+      const watchFilePath = path.join(uploadsPath, watchGpxRelative);
+      if (fs.existsSync(watchFilePath)) {
+        res.setHeader('Content-Type', 'application/gpx+xml');
+        res.setHeader('Content-Disposition', `attachment; filename="recorrido_${id}.gpx"`);
+        return res.sendFile(watchFilePath);
       }
     }
 
@@ -9869,7 +9866,19 @@ app.post('/import-tracking', (req, res, next) => {
     }
 
     if (!metricasGpxCanonico) {
-      if (watchGpxUploaded && watchGpxUploaded.path && fs.existsSync(watchGpxUploaded.path)) {
+      if (modoGpxImportacion === 'audiofoto' || modoGpxImportacion === 'movil') {
+        if (regularGpxUploaded && regularGpxUploaded.path && fs.existsSync(regularGpxUploaded.path)) {
+          try {
+            const rawContent = fs.readFileSync(regularGpxUploaded.path, 'utf8');
+            metricasGpxCanonico = calcularMetricasDesdeGpxContenido(rawContent);
+            if (metricasGpxCanonico && metricasGpxCanonico.distanciaKm > 0) {
+              console.log(`📱 [GPX AUDIO-FOTO] Métricas del recorrido móvil: ${metricasGpxCanonico.distanciaKm} km (${metricasGpxCanonico.distanciaMetros} m), ${metricasGpxCanonico.puntos} puntos.`);
+            }
+          } catch (e) {
+            console.warn('⚠️ Error midiendo GPX de Audio-Foto:', e.message);
+          }
+        }
+      } else if (watchGpxUploaded && watchGpxUploaded.path && fs.existsSync(watchGpxUploaded.path)) {
         try {
           const rawContent = fs.readFileSync(watchGpxUploaded.path, 'utf8');
           metricasGpxCanonico = calcularMetricasDesdeGpxContenido(rawContent);
@@ -10699,7 +10708,7 @@ app.post('/import-tracking', (req, res, next) => {
     if (watchGpxFile) {
       const watchGpxDest = path.join(actividadPath, 'gpx', 'recorrido_reloj.gpx');
       fs.renameSync(watchGpxFile.path, watchGpxDest);
-      if (modoGpxImportacion !== 'hibrido' || !gpxHibridoGenerado) {
+      if (modoGpxImportacion === 'reloj' || (!regularGpxUploaded && modoGpxImportacion !== 'audiofoto' && modoGpxImportacion !== 'movil')) {
         rutaGpxCompleto = path.relative(uploadsPath, watchGpxDest).replace(/\\/g, '/');
       }
       console.log('⌚ GPX de alta precisión del reloj procesado (guardado en actividades/gpx/recorrido_reloj.gpx)');
@@ -10728,10 +10737,12 @@ app.post('/import-tracking', (req, res, next) => {
         console.log('🔀 [GPX HÍBRIDO] Guardado como recorrido canónico en actividades/gpx/recorrido.gpx (original móvil en recorrido_movil_original.gpx)');
       } else {
         fs.renameSync(gpxFile.path, gpxDest);
-        if (!rutaGpxCompleto) {
+        if (modoGpxImportacion === 'audiofoto' || modoGpxImportacion === 'movil' || !rutaGpxCompleto) {
           rutaGpxCompleto = path.relative(uploadsPath, gpxDest).replace(/\\/g, '/');
+          console.log('📱 [GPX AUDIO-FOTO] Guardado como recorrido canónico en actividades/gpx/recorrido.gpx');
+        } else {
+          console.log('✅ GPX del recorrido procesado (guardado en actividades)');
         }
-        console.log('✅ GPX del recorrido procesado (guardado en actividades)');
       }
     }
 
