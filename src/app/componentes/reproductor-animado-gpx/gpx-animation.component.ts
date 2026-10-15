@@ -966,78 +966,93 @@ export class GpxAnimationComponent implements OnInit, OnChanges, AfterViewInit, 
       return a.originalOrder - b.originalOrder;
     });
 
-    // Emparejar al track GPX de forma monótona ascendente con validación espacial prioritaria
+    // Emparejar al track GPX de forma monótona ascendente priorizando correlación temporal
+    const hasGpxTimesDynamics = this.points && this.points.some(p => p.time && !isNaN(new Date(p.time).getTime()));
     let lastTrackIdx = 0;
     archivosConCoordenadas.forEach(item => {
       let bestIdx = -1;
 
       if (this.points && this.points.length > 0) {
-        // 1. Prioridad Física Directa: Si la traza pasa a <= 80m del archivo desde lastTrackIdx,
-        // asignar al punto de la calzada físicamente más cercano
-        let minSpatialDist = Infinity;
-        let bestSpatialIdx = -1;
-        for (let i = lastTrackIdx; i < this.points.length; i++) {
-          const pt = this.points[i];
-          if (pt) {
-            const d = this.getDistance(item.lat, item.lng, pt.lat, pt.lng);
-            if (d < minSpatialDist) {
-              minSpatialDist = d;
-              bestSpatialIdx = i;
-              if (d < 8) break; // Coincidencia óptima sobre el asfalto
+        // 1. Prioridad Temporal Estricta: Si el track y el archivo tienen marcas de tiempo válidas,
+        // buscar el punto con menor distancia espacial dentro de ventanas temporales progresivas
+        if (hasGpxTimesDynamics && item.timestamp > 0) {
+          const WINDOWS_MS = [5 * 60 * 1000, 15 * 60 * 1000, 30 * 60 * 1000];
+          for (const winMs of WINDOWS_MS) {
+            let minDist = Infinity;
+            let chosenIdx = -1;
+            for (let i = lastTrackIdx; i < this.points.length; i++) {
+              const pt = this.points[i];
+              const ptTime = pt?.time ? new Date(pt.time).getTime() : 0;
+              if (ptTime > 0 && Math.abs(ptTime - item.timestamp) <= winMs) {
+                const d = this.getDistance(item.lat, item.lng, pt.lat, pt.lng);
+                if (d < minDist) {
+                  minDist = d;
+                  chosenIdx = i;
+                }
+              }
+            }
+            if (chosenIdx !== -1 && minDist <= 250) {
+              bestIdx = chosenIdx;
+              break;
             }
           }
         }
 
-        if (bestSpatialIdx !== -1 && minSpatialDist <= 80) {
-          bestIdx = bestSpatialIdx;
-        } else {
-          // 2. Si no está en el tramo inmediato a <= 80m, comprobar candidato cronológico
-          let candidateTimeIdx = -1;
-          let minTimeDiff = Infinity;
-
-          if (item.timestamp > 0) {
-            for (let i = lastTrackIdx; i < this.points.length; i++) {
-              const pt = this.points[i];
-              const ptTime = pt?.time ? new Date(pt.time).getTime() : 0;
-              if (ptTime > 0) {
-                const diff = Math.abs(ptTime - item.timestamp);
-                if (diff < minTimeDiff) {
-                  minTimeDiff = diff;
-                  candidateTimeIdx = i;
-                }
+        // 2. Prioridad Física Directa (Fallback si no hay tiempo o no coincide la ventana):
+        // Buscar hacia adelante el punto más cercano a <= 80m
+        if (bestIdx === -1) {
+          let minSpatialDist = Infinity;
+          let bestSpatialIdx = -1;
+          for (let i = lastTrackIdx; i < this.points.length; i++) {
+            const pt = this.points[i];
+            if (pt) {
+              const d = this.getDistance(item.lat, item.lng, pt.lat, pt.lng);
+              if (d < minSpatialDist) {
+                minSpatialDist = d;
+                bestSpatialIdx = i;
+                if (d < 8) break; // Coincidencia óptima sobre el asfalto
               }
             }
           }
-
-          if (candidateTimeIdx !== -1 && item.lat && item.lng) {
-            const ptCandidate = this.points[candidateTimeIdx];
-            const distToCandidate = this.getDistance(item.lat, item.lng, ptCandidate.lat, ptCandidate.lng);
-            if (distToCandidate <= 150) {
-              bestIdx = candidateTimeIdx;
-            }
-          }
-
-          // 3. Fallback a la distancia espacial mínima encontrada hacia adelante
-          if (bestIdx === -1 && bestSpatialIdx !== -1 && minSpatialDist <= 300) {
+          if (bestSpatialIdx !== -1 && minSpatialDist <= 80) {
             bestIdx = bestSpatialIdx;
           }
+        }
 
-          // 4. Fallback global en toda la traza si no se encontró nada hacia adelante
-          if (bestIdx === -1) {
-            let globalMinDist = Infinity;
-            let globalBestIdx = -1;
-            for (let i = 0; i < this.points.length; i++) {
-              const pt = this.points[i];
-              if (pt) {
-                const d = this.getDistance(item.lat, item.lng, pt.lat, pt.lng);
-                if (d < globalMinDist) {
-                  globalMinDist = d;
-                  globalBestIdx = i;
-                }
+        // 3. Fallback a distancia moderada hacia adelante (<= 300m)
+        if (bestIdx === -1) {
+          let minSpatialDist = Infinity;
+          let bestSpatialIdx = -1;
+          for (let i = lastTrackIdx; i < this.points.length; i++) {
+            const pt = this.points[i];
+            if (pt) {
+              const d = this.getDistance(item.lat, item.lng, pt.lat, pt.lng);
+              if (d < minSpatialDist) {
+                minSpatialDist = d;
+                bestSpatialIdx = i;
               }
             }
-            bestIdx = globalBestIdx !== -1 ? globalBestIdx : (candidateTimeIdx !== -1 ? candidateTimeIdx : lastTrackIdx);
           }
+          if (bestSpatialIdx !== -1 && minSpatialDist <= 300) {
+            bestIdx = bestSpatialIdx;
+          }
+        }
+
+        // 4. Fallback global en toda la traza si no se encontró nada hacia adelante
+        if (bestIdx === -1) {
+          let globalMinDist = Infinity;
+          let globalBestIdx = -1;
+          for (let i = 0; i < this.points.length; i++) {
+            const pt = this.points[i];
+            if (pt) {
+              const d = this.getDistance(item.lat, item.lng, pt.lat, pt.lng);
+              if (d < globalMinDist) {
+                globalMinDist = d;
+                globalBestIdx = i;
+              }
+            }
+          }
+          bestIdx = globalBestIdx !== -1 ? globalBestIdx : lastTrackIdx;
         }
       }
 
@@ -1264,24 +1279,9 @@ export class GpxAnimationComponent implements OnInit, OnChanges, AfterViewInit, 
       let bestIdx = -1;
 
       if (this.points && this.points.length > 0) {
-        // 1. Prioridad Física Directa: Si la traza pasa a <= 80m del archivo desde lastTrackIdx
-        let minSpatialDist = Infinity;
-        let bestSpatialIdx = -1;
-        for (let i = lastTrackIdx; i < this.points.length; i++) {
-          const pt = this.points[i];
-          if (pt) {
-            const d = this.getDistance(item.lat, item.lng, pt.lat, pt.lng);
-            if (d < minSpatialDist) {
-              minSpatialDist = d;
-              bestSpatialIdx = i;
-              if (d < 8) break;
-            }
-          }
-        }
-
-        if (bestSpatialIdx !== -1 && minSpatialDist <= 80) {
-          bestIdx = bestSpatialIdx;
-        } else if (hasGpxTimes && item.timestamp > 0) {
+        // 1. Prioridad Temporal Estricta: Si el track y el archivo tienen marcas de tiempo válidas,
+        // buscar el punto con menor distancia espacial dentro de ventanas temporales progresivas
+        if (hasGpxTimes && item.timestamp > 0) {
           const WINDOWS_MS = [5 * 60 * 1000, 15 * 60 * 1000, 30 * 60 * 1000];
           for (const winMs of WINDOWS_MS) {
             let minDist = Infinity;
@@ -1297,7 +1297,7 @@ export class GpxAnimationComponent implements OnInit, OnChanges, AfterViewInit, 
                 }
               }
             }
-            if (chosenIdx !== -1) {
+            if (chosenIdx !== -1 && minDist <= 250) {
               bestIdx = chosenIdx;
               break;
             }
@@ -1319,8 +1319,27 @@ export class GpxAnimationComponent implements OnInit, OnChanges, AfterViewInit, 
           }
         }
 
-        if (bestIdx === -1 && bestSpatialIdx !== -1) {
-          bestIdx = bestSpatialIdx;
+        // 2. Prioridad Física Directa (Fallback si no hay tiempo o no hubo coincidencia temporal)
+        let minSpatialDist = Infinity;
+        let bestSpatialIdx = -1;
+        if (bestIdx === -1) {
+          for (let i = lastTrackIdx; i < this.points.length; i++) {
+            const pt = this.points[i];
+            if (pt) {
+              const d = this.getDistance(item.lat, item.lng, pt.lat, pt.lng);
+              if (d < minSpatialDist) {
+                minSpatialDist = d;
+                bestSpatialIdx = i;
+                if (d < 8) break;
+              }
+            }
+          }
+
+          if (bestSpatialIdx !== -1 && minSpatialDist <= 80) {
+            bestIdx = bestSpatialIdx;
+          } else if (bestSpatialIdx !== -1 && minSpatialDist <= 300) {
+            bestIdx = bestSpatialIdx;
+          }
         }
       }
 
@@ -1671,13 +1690,13 @@ export class GpxAnimationComponent implements OnInit, OnChanges, AfterViewInit, 
 
     this.isPlaying = !this.isPlaying;
     if (this.isPlaying) {
-      // 📍 Si estamos al inicio y hay una primera parada (Parada #1), detenerse en ella inmediatamente antes de animar cualquier tramo
+      // 📍 Si estamos al inicio y hay una primera parada exactamente en el punto de origen (índice 0), detenerse en ella
       const firstEventIdx = this.points ? this.points.findIndex(p => p && p.event) : -1;
-      if (firstEventIdx !== -1 && Math.floor(this.currentIndex) <= firstEventIdx && !(this.points[firstEventIdx].event as any)._mostrado && this.interactiveMode !== false) {
-        console.log(`📍 [Parada Inicial] Deteniendo en Parada #1 (índice ${firstEventIdx})`);
-        this.currentIndex = firstEventIdx;
-        (this.points[firstEventIdx].event as any)._mostrado = true;
-        const ev = this.points[firstEventIdx].event;
+      if (firstEventIdx === 0 && Math.floor(this.currentIndex) === 0 && !(this.points[firstEventIdx].event as any)._mostrado && this.interactiveMode !== false) {
+        console.log(`📍 [Parada Inicial] Deteniendo en Parada #1 de origen (índice 0)`);
+        this.currentIndex = 0;
+        (this.points[0].event as any)._mostrado = true;
+        const ev = this.points[0].event;
         const targetCoords: [number, number] | undefined = (ev.lat !== undefined && ev.lng !== undefined) ? [ev.lat, ev.lng] : undefined;
         this.pauseForEvent(ev, targetCoords);
         return;
