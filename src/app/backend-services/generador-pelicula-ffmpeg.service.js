@@ -847,19 +847,22 @@ async function generarPeliculaViaje(viajeId, secuencia, configuracion = {}, info
           if (localMedia && fs.existsSync(localMedia)) {
             const tieneAudio = await videoTieneAudio(localMedia);
             const args = ['-y', '-i', localMedia];
+            const vfIntro = 'scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black,fps=30,tpad=stop_mode=clone:stop_duration=12';
             if (tieneAudio) {
               args.push(
-                '-vf', 'scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black',
-                '-c:v', 'libx264', '-preset', 'ultrafast', '-r', '30', '-pix_fmt', 'yuv420p',
+                '-vf', vfIntro,
+                '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
                 '-c:a', 'aac', '-ar', '44100', '-ac', '2',
+                '-shortest',
                 segPath
               );
             } else {
               args.push(
                 '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo',
-                '-vf', 'scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black',
-                '-c:v', 'libx264', '-preset', 'ultrafast', '-r', '30', '-pix_fmt', 'yuv420p',
-                '-c:a', 'aac', '-ar', '44100', '-ac', '2', '-shortest',
+                '-vf', vfIntro,
+                '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+                '-c:a', 'aac', '-ar', '44100', '-ac', '2',
+                '-t', '10.5',
                 segPath
               );
             }
@@ -879,7 +882,7 @@ async function generarPeliculaViaje(viajeId, secuencia, configuracion = {}, info
         // CASO B: PLIEGO 0 (INTRODUCCIÓN DEL LIBRO VINTAGE)
         // ===============================================================
         if (esc.tipo === 'spread_intro') {
-          const dur = esc.duracion || 4.5;
+          const dur = esc.duracion || 6.0;
           const stats = {
             totalRecuerdos: esc.totalRecuerdos,
             totalItinerarios: esc.totalItinerarios,
@@ -1165,7 +1168,7 @@ async function generarPeliculaViaje(viajeId, secuencia, configuracion = {}, info
         // CASO E: PLIEGO DE CARTA MANUSCRITA VINTAGE
         // ===============================================================
         if (esc.tipo === 'spread_carta') {
-          const dur = esc.duracion || 5;
+          const dur = esc.duracion || 6.0;
           const cartaBuf = await renderizarPliegoCartaVintage(baseBookBuf, esc);
           const cartaImg = path.join(tmpDir, `spread_carta_${globalIdx}.jpg`);
           fs.writeFileSync(cartaImg, cartaBuf);

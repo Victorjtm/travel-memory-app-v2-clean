@@ -3972,10 +3972,10 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
           }
         }
         if (ptInicio?.time instanceof Date && !isNaN(ptInicio.time.getTime()) && !horaInicioTramo) {
-          horaInicioTramo = ptInicio.time.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
+          horaInicioTramo = ptInicio.time.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
         }
         if (ptFin?.time instanceof Date && !isNaN(ptFin.time.getTime())) {
-          horaFinTramo = ptFin.time.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
+          horaFinTramo = ptFin.time.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
         }
         if (!timestampInicio) {
           let tp = horaInicioTramo || '00:00:00';
@@ -5306,7 +5306,6 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
     this.reiniciarInstanciaMapa();
     this.precargarSiguienteVideo();
     this.precargarContenidoVentana(0);
-    this.iniciarSecuenciaVideosSpread();
     this.intentarReproducirAudioViaje();
 
     setTimeout(() => {
@@ -7280,8 +7279,11 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
     const tieneDer = this.esMediaValidoParaZoom(this.paginaSpreadDerecha);
 
     if (!tieneIzq && !tieneDer) {
-      console.log('🎬 [Zoom Cinemático] Spread sin fotos ni multimedia; esperando pausa para lectura...');
-      await this.esperarCinematico(3000, signal);
+      const esSpread0 = this.spreadActual === 0;
+      const esCartaOTotales = this.paginaSpreadIzquierda?.esCartaManuscrita || this.paginaSpreadDerecha?.esCartaManuscrita || this.paginaSpreadIzquierda?.esIndice;
+      const pausaLecturaMs = (esSpread0 || esCartaOTotales) ? 6000 : 4500;
+      console.log(`🎬 [Zoom Cinemático] Spread sin fotos ni multimedia (Carta/Itinerario/Totales); esperando pausa para lectura de ${pausaLecturaMs}ms...`);
+      await this.esperarCinematico(pausaLecturaMs, signal);
       if (!signal.aborted && this.reproduciendoSlideshow) {
         this.secuenciaCinematicaEnCurso = false;
         this.cambiarPagina(1);

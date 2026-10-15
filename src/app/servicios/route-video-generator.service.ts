@@ -1031,7 +1031,25 @@ export class RouteVideoGeneratorService {
     const sLlegada = parseHoraEnSeg(options.horaLlegada);
     if (sSalida !== null && sLlegada !== null) {
       let diff = sLlegada - sSalida;
-      if (diff < 0) diff += 24 * 3600; // paso por medianoche
+      if (diff < 0) {
+        // Detección de desfase de huso horario entre GPX (UTC) y fotos (local CEST / CET):
+        // Si sLlegada está en UTC y sSalida en hora local (o viceversa), comprobar compensaciones (+2h, +1h, etc.)
+        let resueltoTz = false;
+        for (const tzOffsetHours of [2, 1, 3, -1, -2]) {
+          const testDiff = diff + tzOffsetHours * 3600;
+          if (testDiff >= 30 && testDiff <= 3600 * 6) {
+            const testSpeed = totalKm > 0 ? (totalKm / testDiff) * 3600 : 0;
+            if (testSpeed >= 3.0 && testSpeed <= 140.0) {
+              diff = testDiff;
+              resueltoTz = true;
+              break;
+            }
+          }
+        }
+        if (!resueltoTz) {
+          diff += 24 * 3600; // Paso real por medianoche
+        }
+      }
       if (diff >= 30 && diff <= 3600 * 24) {
         duracionRealSeg = diff;
       }
@@ -1072,13 +1090,43 @@ export class RouteVideoGeneratorService {
 
     if (duracionRealSeg > 0 && totalKm > 0) {
       velocidadRealKmh = (totalKm / duracionRealSeg) * 3600;
-      // Sanear valores absurdos (por ejemplo errores de GPS o de reloj que den velocidades irreales)
-      if (modoLower.includes('walk') || modoLower.includes('pie') || modoLower.includes('foot')) {
-        if (velocidadRealKmh < 1.0 || velocidadRealKmh > 10.0) {
-          velocidadRealKmh = velReferenciaKmh;
-          duracionRealSeg = Math.round((totalKm / velReferenciaKmh) * 3600);
+      // Sanear valores absurdos (por ejemplo errores de GPS, reloj desajustado o desfases)
+      let esAbsurdo = false;
+      if (modoLower.includes('walk') || modoLower.includes('pie') || modoLower.includes('foot') || modoLower.includes('hiking')) {
+        if (velocidadRealKmh < 1.0 || velocidadRealKmh > 12.0) esAbsurdo = true;
+      } else if (modoLower.includes('bici') || modoLower.includes('cycl')) {
+        if (velocidadRealKmh < 3.0 || velocidadRealKmh > 55.0) esAbsurdo = true;
+      } else if (modoLower.includes('bus') || modoLower.includes('autobus')) {
+        if (velocidadRealKmh < 5.0 || velocidadRealKmh > 120.0) esAbsurdo = true;
+      } else if (modoLower.includes('tren') || modoLower.includes('train')) {
+        if (velocidadRealKmh < 10.0 || velocidadRealKmh > 350.0) esAbsurdo = true;
+      } else if (modoLower.includes('avion') || modoLower.includes('flight')) {
+        if (velocidadRealKmh < 100.0 || velocidadRealKmh > 1100.0) esAbsurdo = true;
+      } else {
+        // Coche, moto u otros vehículos motorizados
+        if (velocidadRealKmh < 5.0 || velocidadRealKmh > 200.0) esAbsurdo = true;
+      }
+
+      // Si es absurdo, comprobar si los puntos GPX directos tienen timestamps consistentes
+      if (esAbsurdo && points.length > 1) {
+        const pIni = points[0];
+        const pFin = points[points.length - 1];
+        const tIni = pIni?.time instanceof Date ? pIni.time.getTime() : (typeof pIni?.time === 'number' ? pIni.time : undefined);
+        const tFin = pFin?.time instanceof Date ? pFin.time.getTime() : (typeof pFin?.time === 'number' ? pFin.time : undefined);
+        if (tIni && tFin && tFin > tIni) {
+          const diffSec = Math.round((tFin - tIni) / 1000);
+          if (diffSec >= 30) {
+            const vGpx = (totalKm / diffSec) * 3600;
+            if (vGpx >= 4.0 && vGpx <= 140.0) {
+              duracionRealSeg = diffSec;
+              velocidadRealKmh = vGpx;
+              esAbsurdo = false;
+            }
+          }
         }
-      } else if (velocidadRealKmh > 200 && !modoLower.includes('avion')) {
+      }
+
+      if (esAbsurdo) {
         velocidadRealKmh = velReferenciaKmh;
         duracionRealSeg = Math.round((totalKm / velReferenciaKmh) * 3600);
       }
