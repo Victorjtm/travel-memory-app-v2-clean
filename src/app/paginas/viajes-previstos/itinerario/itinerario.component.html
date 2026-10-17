@@ -353,14 +353,6 @@
           </div>
         </ng-template>
 
-          <!-- Pasos estrictamente a pie -->
-          <div class="metric-item metric-steps" title="Pasos registrados caminando en esta etapa">
-            <i class="fa-solid fa-shoe-prints"></i>
-            <span class="metric-val">{{ getPasosItinerario(itinerario) }}</span>
-            <span class="metric-tag-walking">pasos</span>
-          </div>
-        </div>
-
         <!-- Descripción breve si existe -->
         <p class="card-desc" *ngIf="getDescripcionLimpia(itinerario)" [title]="getDescripcionLimpia(itinerario)">
           {{ getDescripcionLimpia(itinerario) }}

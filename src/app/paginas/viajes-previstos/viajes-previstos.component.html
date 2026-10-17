@@ -351,14 +351,6 @@
           </div>
         </ng-template>
 
-          <!-- Pasos estrictamente a pie -->
-          <div class="metric-item metric-steps" title="Pasos registrados caminando (excluye trayectos en vehículos)">
-            <i class="fa-solid fa-shoe-prints"></i>
-            <span class="metric-val">{{ getPasosViaje(viaje) }}</span>
-            <span class="metric-tag-walking">pasos</span>
-          </div>
-        </div>
-
         <!-- Descripción breve si existe y no es el texto auto-generado -->
         <p class="card-desc" *ngIf="viaje.descripcion && !viaje.descripcion.startsWith('Tracking importado')" [title]="viaje.descripcion">
           {{ viaje.descripcion }}
