@@ -216,7 +216,7 @@
           <span>{{ formatearRangoItinerario(itinerario) }} • {{ itinerario.duracionDias }} {{ itinerario.duracionDias === 1 ? 'día' : 'días' }}</span>
         </div>
 
-        <!-- 4. Métricas de rendimiento consolidadas (KM con desglose interactivo, Tiempo a pie, Pasos a pie) -->
+        <!-- 4. Métricas de rendimiento consolidadas (KM con desglose interactivo, Tiempo a pie con desglose, Pasos a pie) -->
         <div class="card-metrics-grid">
           <!-- KM con desglose desplegable si tiene medios -->
           <div class="metric-wrapper metric-km-wrapper">
@@ -224,86 +224,134 @@
               type="button" 
               class="metric-item metric-km" 
               [class.con-desglose]="tieneDesgloseTransporte(itinerario)"
-              [class.activo]="desgloseAbiertoId === itinerario.id"
+              [class.activo]="desgloseAbiertoId === itinerario.id && popoverModoOrigen === 'km'"
               (click)="toggleDesgloseTransporte(itinerario.id, $event)"
               [title]="tieneDesgloseTransporte(itinerario) ? 'Pulsar para ver desglose por medio de transporte' : 'Distancia total recorrida'">
               <i class="fa-solid fa-route"></i>
               <span class="metric-val">{{ getDistanciaKm(itinerario) }} <small>km</small></span>
               <span *ngIf="tieneDesgloseTransporte(itinerario)" class="badge-desglose-toggle">
-                <i class="fa-solid fa-chevron-down" [class.rotado]="desgloseAbiertoId === itinerario.id"></i>
+                <i class="fa-solid fa-chevron-down" [class.rotado]="desgloseAbiertoId === itinerario.id && popoverModoOrigen === 'km'"></i>
               </span>
             </button>
 
-            <!-- Desplegable flotante elegante con los medios de transporte y actividades -->
-            <div 
-              class="desglose-popover" 
-              *ngIf="desgloseAbiertoId === itinerario.id" 
-              (click)="$event.stopPropagation()">
-              <div class="popover-header">
-                <div class="popover-header-title">
-                  <i class="fa-solid fa-chart-pie"></i>
-                  <span>Desglose de {{ getDistanciaKm(itinerario) }} km</span>
-                </div>
-                <button type="button" class="btn-popover-close" (click)="cerrarDesglose()" aria-label="Cerrar desglose">
-                  <i class="fa-solid fa-xmark"></i>
-                </button>
-              </div>
+            <!-- Desplegable bajo el botón de KM -->
+            <ng-container *ngIf="desgloseAbiertoId === itinerario.id && popoverModoOrigen === 'km'">
+              <ng-container *ngTemplateOutlet="desglosePopoverTemplate; context: { itinerario: itinerario }"></ng-container>
+            </ng-container>
+          </div>
 
-              <!-- Pestañas de alternancia si hay múltiples actividades y transporte -->
-              <div class="popover-tabs" *ngIf="itinerario.desglose_actividades && itinerario.desglose_actividades.length > 1 && itinerario.desglose_transporte && itinerario.desglose_transporte.length > 0">
-                <button 
-                  type="button" 
-                  class="popover-tab-btn" 
-                  [class.active]="getPopoverTab(itinerario) === 'actividades'"
-                  (click)="setPopoverTab(itinerario.id, 'actividades', $event)">
-                  <i class="fa-solid fa-list-check"></i> Actividades ({{ itinerario.desglose_actividades.length }})
-                </button>
-                <button 
-                  type="button" 
-                  class="popover-tab-btn" 
-                  [class.active]="getPopoverTab(itinerario) === 'transporte'"
-                  (click)="setPopoverTab(itinerario.id, 'transporte', $event)">
-                  <i class="fa-solid fa-layer-group"></i> Transporte
-                </button>
-              </div>
+          <!-- Tiempo activo caminando con desplegable interactivo de tiempos si tiene múltiples transportes -->
+          <div class="metric-wrapper metric-time-wrapper">
+            <button 
+              type="button" 
+              class="metric-item metric-time" 
+              [class.con-desglose]="tieneDesgloseTransporte(itinerario)"
+              [class.activo]="desgloseAbiertoId === itinerario.id && popoverModoOrigen === 'tiempo'"
+              (click)="toggleDesgloseTiempo(itinerario.id, $event)"
+              [title]="tieneDesgloseTransporte(itinerario) ? 'Pulsar para ver desglose de tiempos por transporte' : 'Tiempo activo caminando en esta etapa'">
+              <i class="fa-solid fa-person-walking"></i>
+              <span class="metric-val">{{ getDuracionItinerario(itinerario) }}</span>
+              <span class="metric-tag-walking">a pie</span>
+              <span *ngIf="tieneDesgloseTransporte(itinerario)" class="badge-desglose-toggle">
+                <i class="fa-solid fa-chevron-down" [class.rotado]="desgloseAbiertoId === itinerario.id && popoverModoOrigen === 'tiempo'"></i>
+              </span>
+            </button>
 
-              <!-- 1. VISTA ACTIVIDADES INDIVIDUALES -->
-              <div class="popover-items-list" *ngIf="getPopoverTab(itinerario) === 'actividades' && itinerario.desglose_actividades && itinerario.desglose_actividades.length > 0">
-                <div class="popover-item item-actividad" *ngFor="let act of itinerario.desglose_actividades">
-                  <div class="item-modo-col">
-                    <span class="item-emoji">{{ act.emoji || '🚶' }}</span>
-                    <div class="item-act-info">
-                      <span class="item-nombre">{{ act.nombre }}</span>
-                      <small class="item-subinfo">{{ act.duracionFormateada }} · {{ act.pasos?.toLocaleString('es-ES') }} pasos</small>
-                    </div>
+            <!-- Desplegable bajo el botón de Tiempo -->
+            <ng-container *ngIf="desgloseAbiertoId === itinerario.id && popoverModoOrigen === 'tiempo'">
+              <ng-container *ngTemplateOutlet="desglosePopoverTemplate; context: { itinerario: itinerario }"></ng-container>
+            </ng-container>
+          </div>
+
+          <!-- Pasos estrictamente a pie -->
+          <div class="metric-item metric-steps" title="Pasos registrados caminando en esta etapa">
+            <i class="fa-solid fa-shoe-prints"></i>
+            <span class="metric-val">{{ getPasosItinerario(itinerario) }}</span>
+            <span class="metric-tag-walking">pasos</span>
+          </div>
+        </div>
+
+        <!-- Plantilla del Popover Reutilizable para KM y Tiempo -->
+        <ng-template #desglosePopoverTemplate let-itinerario="itinerario">
+          <div 
+            class="desglose-popover" 
+            (click)="$event.stopPropagation()">
+            <div class="popover-header">
+              <div class="popover-header-title">
+                <i [class]="popoverModoOrigen === 'tiempo' ? 'fa-solid fa-clock' : 'fa-solid fa-chart-pie'"></i>
+                <span *ngIf="popoverModoOrigen === 'km'">Desglose de {{ getDistanciaKm(itinerario) }} km</span>
+                <span *ngIf="popoverModoOrigen === 'tiempo'">Tiempos de viaje ({{ getDuracionTotalItinerario(itinerario) }})</span>
+              </div>
+              <button type="button" class="btn-popover-close" (click)="cerrarDesglose()" aria-label="Cerrar desglose">
+                <i class="fa-solid fa-xmark"></i>
+              </button>
+            </div>
+
+            <!-- Pestañas de alternancia si hay múltiples actividades y transporte -->
+            <div class="popover-tabs" *ngIf="itinerario.desglose_actividades && itinerario.desglose_actividades.length > 1 && itinerario.desglose_transporte && itinerario.desglose_transporte.length > 0">
+              <button 
+                type="button" 
+                class="popover-tab-btn" 
+                [class.active]="getPopoverTab(itinerario) === 'actividades'"
+                (click)="setPopoverTab(itinerario.id, 'actividades', $event)">
+                <i class="fa-solid fa-list-check"></i> Actividades ({{ itinerario.desglose_actividades.length }})
+              </button>
+              <button 
+                type="button" 
+                class="popover-tab-btn" 
+                [class.active]="getPopoverTab(itinerario) === 'transporte'"
+                (click)="setPopoverTab(itinerario.id, 'transporte', $event)">
+                <i class="fa-solid fa-layer-group"></i> Transporte
+              </button>
+            </div>
+
+            <!-- 1. VISTA ACTIVIDADES INDIVIDUALES -->
+            <div class="popover-items-list" *ngIf="getPopoverTab(itinerario) === 'actividades' && itinerario.desglose_actividades && itinerario.desglose_actividades.length > 0">
+              <div class="popover-item item-actividad" *ngFor="let act of itinerario.desglose_actividades">
+                <div class="item-modo-col">
+                  <span class="item-emoji">{{ act.emoji || '🚶' }}</span>
+                  <div class="item-act-info">
+                    <span class="item-nombre">{{ act.nombre }}</span>
+                    <small class="item-subinfo">
+                      <span *ngIf="popoverModoOrigen === 'km'">{{ act.duracionFormateada }} · {{ act.pasos?.toLocaleString('es-ES') }} pasos</span>
+                      <span *ngIf="popoverModoOrigen === 'tiempo'">{{ formatearKm(act.distanciaKm) }} km · {{ act.pasos?.toLocaleString('es-ES') }} pasos</span>
+                    </small>
                   </div>
-                  <div class="item-km-col">
-                    <strong>{{ formatearKm(act.distanciaKm) }}</strong> <small>km</small>
-                  </div>
+                </div>
+                <div class="item-km-col">
+                  <strong *ngIf="popoverModoOrigen === 'km'">{{ formatearKm(act.distanciaKm) }} <small>km</small></strong>
+                  <strong *ngIf="popoverModoOrigen === 'tiempo'">{{ act.duracionFormateada || '--:--' }}</strong>
                 </div>
               </div>
+            </div>
 
-              <!-- 2. VISTA MEDIOS DE TRANSPORTE -->
-              <div class="popover-items-list" *ngIf="getPopoverTab(itinerario) === 'transporte' || !itinerario.desglose_actividades || itinerario.desglose_actividades.length <= 1">
-                <div class="popover-item" *ngFor="let item of itinerario.desglose_transporte">
-                  <div class="item-modo-col">
-                    <span class="item-emoji">{{ item.emoji || '🛣️' }}</span>
+            <!-- 2. VISTA MEDIOS DE TRANSPORTE -->
+            <div class="popover-items-list" *ngIf="getPopoverTab(itinerario) === 'transporte' || !itinerario.desglose_actividades || itinerario.desglose_actividades.length <= 1">
+              <div class="popover-item" *ngFor="let item of itinerario.desglose_transporte">
+                <div class="item-modo-col">
+                  <span class="item-emoji">{{ item.emoji || '🛣️' }}</span>
+                  <div class="item-act-info">
                     <span class="item-nombre">{{ item.nombre }}</span>
+                    <small class="item-subinfo">
+                      <ng-container *ngIf="popoverModoOrigen === 'km'">
+                        <span *ngIf="item.duracionTexto || item.duracionFormateada">{{ item.duracionTexto || item.duracionFormateada }}</span>
+                        <span *ngIf="item.pasos && item.pasos > 0"> · {{ item.pasos.toLocaleString('es-ES') }} pasos</span>
+                      </ng-container>
+                      <ng-container *ngIf="popoverModoOrigen === 'tiempo'">
+                        <span>{{ formatearKm(item.distanciaKm) }} km</span>
+                        <span *ngIf="item.pasos && item.pasos > 0"> · {{ item.pasos.toLocaleString('es-ES') }} pasos</span>
+                      </ng-container>
+                    </small>
                   </div>
-                  <div class="item-km-col">
-                    <strong>{{ formatearKm(item.distanciaKm) }}</strong> <small>km</small>
-                  </div>
+                </div>
+                <div class="item-km-col">
+                  <strong *ngIf="popoverModoOrigen === 'km'">{{ formatearKm(item.distanciaKm) }} <small>km</small></strong>
+                  <strong *ngIf="popoverModoOrigen === 'tiempo'">{{ item.duracionFormateada || item.duracionTexto || '--:--' }}</strong>
                 </div>
               </div>
             </div>
           </div>
-
-          <!-- Tiempo activo caminando -->
-          <div class="metric-item metric-time" title="Tiempo activo caminando en esta etapa">
-            <i class="fa-solid fa-person-walking"></i>
-            <span class="metric-val">{{ getDuracionItinerario(itinerario) }}</span>
-            <span class="metric-tag-walking">a pie</span>
-          </div>
+        </ng-template>
 
           <!-- Pasos estrictamente a pie -->
           <div class="metric-item metric-steps" title="Pasos registrados caminando en esta etapa">

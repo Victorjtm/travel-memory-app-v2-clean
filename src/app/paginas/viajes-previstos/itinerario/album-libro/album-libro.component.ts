@@ -7581,6 +7581,13 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
       }
     }
 
+    if (this.infoViaje?.duracionTotalSegundos && Number(this.infoViaje.duracionTotalSegundos) > 0) {
+      const totalMin = Math.round(Number(this.infoViaje.duracionTotalSegundos) / 60);
+      const h = Math.floor(totalMin / 60);
+      const m = totalMin % 60;
+      return h > 0 ? `${h}h ${m}m` : `${m} min`;
+    }
+
     if (duracionMs <= 0) return '';
     const totalMin = Math.round(duracionMs / 60000);
     const h = Math.floor(totalMin / 60);
@@ -7592,10 +7599,144 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
   }
 
   obtenerPasosTotalesTexto(): string {
-    const km = this.distanciaTotalKm;
-    if (!km || km <= 0) return '';
-    const pasos = Math.round((km * 1000) / 0.75);
-    return `${pasos.toLocaleString('es-ES')} pasos`;
+    // 1. Pasos reales registrados en infoViaje (reloj Xiaomi / app móvil)
+    if (this.infoViaje?.totalPasosCaminando && Number(this.infoViaje.totalPasosCaminando) > 0) {
+      return `${Number(this.infoViaje.totalPasosCaminando).toLocaleString('es-ES')} pasos`;
+    }
+    // 2. Pasos en el desglose de transporte (modalidad walking / a pie)
+    const desglose = this.obtenerDesgloseTransporteCompleto();
+    if (desglose && desglose.length > 0) {
+      const walk = desglose.find(d => (d.tipo === 'walking' || d.nombre?.toLowerCase().includes('pie')));
+      if (walk && walk.pasos && Number(walk.pasos) > 0) {
+        return `${Number(walk.pasos).toLocaleString('es-ES')} pasos`;
+      }
+    }
+    // 3. Revisar en lista de itinerarios si existen pasos registrados
+    let pasosItin = 0;
+    this.listaItinerarios.forEach(it => {
+      if (it.total_pasos_caminando && Number(it.total_pasos_caminando) > 0) pasosItin += Number(it.total_pasos_caminando);
+      else if (it.total_pasos && Number(it.total_pasos) > 0) pasosItin += Number(it.total_pasos);
+    });
+    if (pasosItin > 0) {
+      return `${pasosItin.toLocaleString('es-ES')} pasos`;
+    }
+    // 4. Fallback si no hay registros de pasos y solo fue a pie:
+    const kmWalk = Number(this.infoViaje?.totalKmCaminando || 0);
+    if (kmWalk > 0) {
+      const pasos = Math.round((kmWalk * 1000) / 0.75);
+      return `${pasos.toLocaleString('es-ES')} pasos`;
+    }
+    // 5. Si no hay datos de transporte motorizado y no hay desglose, estimar de la distancia total:
+    if ((!desglose || desglose.length === 0) && this.distanciaTotalKm > 0) {
+      const pasos = Math.round((this.distanciaTotalKm * 1000) / 0.75);
+      return `${pasos.toLocaleString('es-ES')} pasos`;
+    }
+    return '';
+  }
+
+  obtenerKmCaminandoTexto(): string {
+    let kmWalk = 0;
+    if (this.infoViaje?.totalKmCaminando && Number(this.infoViaje.totalKmCaminando) > 0) {
+      kmWalk = Number(this.infoViaje.totalKmCaminando);
+    } else {
+      const desglose = this.obtenerDesgloseTransporteCompleto();
+      const walk = desglose.find(d => (d.tipo === 'walking' || d.nombre?.toLowerCase().includes('pie')));
+      if (walk && (walk.distanciaKm || walk.km)) {
+        kmWalk = Number(walk.distanciaKm || walk.km);
+      }
+    }
+    if (kmWalk > 0 && Math.abs(kmWalk - (this.distanciaTotalKm || 0)) > 0.05) {
+      return `${kmWalk.toFixed(2).replace('.', ',')} km a pie`;
+    }
+    return '';
+  }
+
+  obtenerDuracionCaminandoTexto(): string {
+    let durSecs = 0;
+    if (this.infoViaje?.totalSegundosCaminando && Number(this.infoViaje.totalSegundosCaminando) > 0) {
+      durSecs = Number(this.infoViaje.totalSegundosCaminando);
+    } else {
+      const desglose = this.obtenerDesgloseTransporteCompleto();
+      const walk = desglose.find(d => (d.tipo === 'walking' || d.nombre?.toLowerCase().includes('pie')));
+      if (walk && walk.duracionSegundos) {
+        durSecs = Number(walk.duracionSegundos);
+      }
+    }
+    if (durSecs > 0) {
+      const h = Math.floor(durSecs / 3600);
+      const m = Math.floor((durSecs % 3600) / 60);
+      return h > 0 ? `${h}h ${m}m a pie` : `${m} min a pie`;
+    }
+    return '';
+  }
+
+  obtenerDesgloseTransporteCompleto(): any[] {
+    let rawList: any[] = [];
+    if (this.infoViaje?.desgloseTransporte && Array.isArray(this.infoViaje.desgloseTransporte) && this.infoViaje.desgloseTransporte.length > 0) {
+      rawList = this.infoViaje.desgloseTransporte;
+    } else if (this.listaItinerarios && this.listaItinerarios.length > 0) {
+      for (const it of this.listaItinerarios) {
+        if (it.desglose_transporte && Array.isArray(it.desglose_transporte) && it.desglose_transporte.length > 0) {
+          rawList = it.desglose_transporte;
+          break;
+        }
+      }
+    }
+
+    if (!rawList || rawList.length === 0) return [];
+
+    return rawList.map(item => {
+      const dist = Number(item.distanciaKm || item.km || 0);
+      const distStr = dist > 0 ? `${dist.toFixed(2).replace('.', ',')} km` : '';
+      let durStr = item.duracionTexto || item.duracionFormateada || '';
+      if (!durStr && item.duracionSegundos) {
+        const s = Number(item.duracionSegundos);
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        durStr = h > 0 ? `${h}h ${m}m` : `${m} min`;
+      }
+      const pasosNum = Number(item.pasos || 0);
+      const pasosStr = pasosNum > 0 ? `${pasosNum.toLocaleString('es-ES')} pasos` : '';
+
+      const tipoNorm = (item.tipo || '').toLowerCase();
+      const nombreNorm = (item.nombre || '').toLowerCase();
+      let icon = item.icono || 'fa-solid fa-route';
+      let emoji = item.emoji || '🛣️';
+      if (tipoNorm.includes('walk') || nombreNorm.includes('pie')) {
+        icon = 'fa-solid fa-person-walking';
+        emoji = '🚶';
+      } else if (tipoNorm.includes('car') || tipoNorm.includes('driv') || nombreNorm.includes('coche')) {
+        icon = 'fa-solid fa-car';
+        emoji = '🚗';
+      } else if (tipoNorm.includes('bus') || nombreNorm.includes('autobús') || nombreNorm.includes('bus')) {
+        icon = 'fa-solid fa-bus';
+        emoji = '🚌';
+      } else if (tipoNorm.includes('train') || nombreNorm.includes('tren')) {
+        icon = 'fa-solid fa-train';
+        emoji = '🚆';
+      } else if (tipoNorm.includes('cycl') || nombreNorm.includes('bici')) {
+        icon = 'fa-solid fa-bicycle';
+        emoji = '🚴';
+      } else if (tipoNorm.includes('boat') || nombreNorm.includes('barco') || nombreNorm.includes('ferry')) {
+        icon = 'fa-solid fa-ship';
+        emoji = '🚢';
+      } else if (tipoNorm.includes('flight') || tipoNorm.includes('plane') || nombreNorm.includes('avión') || nombreNorm.includes('avion')) {
+        icon = 'fa-solid fa-plane';
+        emoji = '✈️';
+      }
+
+      return {
+        ...item,
+        tipo: item.tipo,
+        nombre: item.nombre,
+        emoji,
+        icono: icon,
+        distanciaTexto: distStr,
+        duracionTexto: durStr,
+        pasosTexto: pasosStr,
+        pasos: pasosNum
+      };
+    });
   }
 
   toggleFullscreenSinglePage(pagina: PaginaMedia | null, event?: Event): void {

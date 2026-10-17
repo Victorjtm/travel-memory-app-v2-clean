@@ -317,6 +317,8 @@ export class ItinerariosComponent implements OnInit {
     }
   }
 
+  popoverModoOrigen: 'km' | 'tiempo' = 'km';
+
   // 🎛️ Desplegables de acciones e información
   toggleAccionesItinerario(id: number, event: MouseEvent): void {
     event.stopPropagation();
@@ -330,10 +332,46 @@ export class ItinerariosComponent implements OnInit {
 
   toggleDesgloseTransporte(id: number, event: MouseEvent): void {
     event.stopPropagation();
-    this.desgloseAbiertoId = this.desgloseAbiertoId === id ? null : id;
-    if (!this.popoverTabs[id]) {
-      this.popoverTabs[id] = 'transporte';
+    if (this.desgloseAbiertoId === id && this.popoverModoOrigen === 'km') {
+      this.desgloseAbiertoId = null;
+    } else {
+      this.desgloseAbiertoId = id;
+      this.popoverModoOrigen = 'km';
+      if (!this.popoverTabs[id]) {
+        this.popoverTabs[id] = 'transporte';
+      }
     }
+  }
+
+  toggleDesgloseTiempo(id: number, event: MouseEvent): void {
+    event.stopPropagation();
+    if (this.desgloseAbiertoId === id && this.popoverModoOrigen === 'tiempo') {
+      this.desgloseAbiertoId = null;
+    } else {
+      this.desgloseAbiertoId = id;
+      this.popoverModoOrigen = 'tiempo';
+      if (!this.popoverTabs[id]) {
+        this.popoverTabs[id] = 'transporte';
+      }
+    }
+  }
+
+  getDuracionTotalItinerario(itinerario: any): string {
+    const segs = (itinerario.total_segundos && itinerario.total_segundos > 0)
+      ? itinerario.total_segundos
+      : (itinerario.total_segundos_caminando || 0);
+
+    if (segs > 0) {
+      const h = Math.floor(segs / 3600);
+      const m = Math.floor((segs % 3600) / 60);
+      const s = segs % 60;
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+    if (itinerario.descripcionGeneral) {
+      const match = itinerario.descripcionGeneral.match(/(\d{2}:\d{2}:\d{2})/);
+      if (match) return match[1];
+    }
+    return this.getDuracionItinerario(itinerario);
   }
 
   cerrarDesglose(): void {

@@ -9424,6 +9424,102 @@
               color: #94a3b8;
             }
           }
+
+          &.pasos {
+            color: #34d399;
+            background: rgba(16, 185, 129, 0.12);
+            border-color: rgba(16, 185, 129, 0.3);
+
+            i {
+              color: #10b981;
+            }
+          }
+        }
+      }
+
+      .outro-desglose-panel {
+        margin: 6px 0 12px 0;
+        padding: 6px 10px;
+        background: rgba(255, 255, 255, 0.03);
+        border: 1px solid rgba(212, 175, 55, 0.2);
+        border-radius: 12px;
+        display: inline-flex;
+        max-width: 100%;
+
+        @media (max-width: 768px) {
+          margin: 8px auto 12px auto;
+        }
+
+        .outro-desglose-chips {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          flex-wrap: wrap;
+
+          @media (max-width: 768px) {
+            justify-content: center;
+          }
+        }
+
+        .outro-desglose-chip {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          background: rgba(15, 23, 42, 0.7);
+          border: 1px solid rgba(255, 255, 255, 0.08);
+          padding: 4px 10px;
+          border-radius: 8px;
+          transition: all 0.2s ease;
+
+          &:hover {
+            border-color: rgba(212, 175, 55, 0.4);
+            background: rgba(15, 23, 42, 0.9);
+          }
+
+          .chip-emoji {
+            font-size: 1.1rem;
+            line-height: 1;
+          }
+
+          .chip-body {
+            display: flex;
+            flex-direction: column;
+            text-align: left;
+            line-height: 1.2;
+
+            .chip-nombre {
+              font-size: 0.72rem;
+              font-weight: 700;
+              color: #e2e8f0;
+              text-transform: uppercase;
+              letter-spacing: 0.4px;
+            }
+
+            .chip-stats {
+              font-size: 0.78rem;
+              color: #94a3b8;
+
+              .chip-km {
+                color: #38bdf8;
+                font-weight: 700;
+              }
+
+              .chip-duracion {
+                color: #fcd34d;
+                font-weight: 600;
+              }
+
+              .chip-pasos {
+                color: #34d399;
+                font-weight: 600;
+              }
+
+              .chip-sep {
+                color: #64748b;
+                margin: 0 1px;
+              }
+            }
+          }
         }
       }
 

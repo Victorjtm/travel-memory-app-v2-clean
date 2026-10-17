@@ -188,12 +188,48 @@ export class ViajesPrevistosComponent implements OnInit {
 
   // 🚗 Desglose interactivo de transporte y actividades por viaje
   popoverTabPorViaje: { [viajeId: number]: 'transporte' | 'actividades' } = {};
+  popoverModoOrigen: 'km' | 'tiempo' = 'km';
 
   toggleDesgloseTransporte(viajeId: number, event?: Event): void {
     if (event) {
       event.stopPropagation();
     }
-    this.desgloseAbiertoId = this.desgloseAbiertoId === viajeId ? null : viajeId;
+    if (this.desgloseAbiertoId === viajeId && this.popoverModoOrigen === 'km') {
+      this.desgloseAbiertoId = null;
+    } else {
+      this.desgloseAbiertoId = viajeId;
+      this.popoverModoOrigen = 'km';
+    }
+  }
+
+  toggleDesgloseTiempo(viajeId: number, event?: Event): void {
+    if (event) {
+      event.stopPropagation();
+    }
+    if (this.desgloseAbiertoId === viajeId && this.popoverModoOrigen === 'tiempo') {
+      this.desgloseAbiertoId = null;
+    } else {
+      this.desgloseAbiertoId = viajeId;
+      this.popoverModoOrigen = 'tiempo';
+    }
+  }
+
+  getDuracionTotalViaje(viaje: any): string {
+    const segs = (viaje.total_segundos && viaje.total_segundos > 0)
+      ? viaje.total_segundos
+      : (viaje.total_segundos_caminando || 0);
+
+    if (segs > 0) {
+      const h = Math.floor(segs / 3600);
+      const m = Math.floor((segs % 3600) / 60);
+      const s = segs % 60;
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+    if (viaje.descripcion) {
+      const match = viaje.descripcion.match(/(\d{2}:\d{2}:\d{2})/);
+      if (match) return match[1];
+    }
+    return this.getDuracionViaje(viaje);
   }
 
   cerrarDesglose(): void {

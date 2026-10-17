@@ -1820,9 +1820,28 @@
           <span class="outro-metrica-pill" *ngIf="obtenerDuracionTotalTexto()">
             <i class="fas fa-stopwatch"></i> {{ obtenerDuracionTotalTexto() }}
           </span>
-          <span class="outro-metrica-pill" *ngIf="obtenerPasosTotalesTexto()">
+          <span class="outro-metrica-pill pasos" *ngIf="obtenerPasosTotalesTexto()">
             <i class="fas fa-shoe-prints"></i> {{ obtenerPasosTotalesTexto() }}
           </span>
+        </div>
+
+        <!-- Desglose multimodal por transportes (a pie, coche, autobús, etc.) -->
+        <div class="outro-desglose-panel" *ngIf="obtenerDesgloseTransporteCompleto().length > 0">
+          <div class="outro-desglose-chips">
+            <div class="outro-desglose-chip" *ngFor="let item of obtenerDesgloseTransporteCompleto()">
+              <span class="chip-emoji">{{ item.emoji }}</span>
+              <div class="chip-body">
+                <span class="chip-nombre">{{ item.nombre }}</span>
+                <span class="chip-stats">
+                  <strong class="chip-km" *ngIf="item.distanciaTexto">{{ item.distanciaTexto }}</strong>
+                  <span class="chip-sep" *ngIf="item.distanciaTexto && item.duracionTexto"> • </span>
+                  <span class="chip-duracion" *ngIf="item.duracionTexto">{{ item.duracionTexto }}</span>
+                  <span class="chip-sep" *ngIf="(item.distanciaTexto || item.duracionTexto) && item.pasosTexto"> • </span>
+                  <span class="chip-pasos" *ngIf="item.pasosTexto">{{ item.pasosTexto }}</span>
+                </span>
+              </div>
+            </div>
+          </div>
         </div>
 
         <p class="outro-dedicatoria">Los recuerdos de este viaje quedan guardados para siempre en la estantería de tu memoria.</p>

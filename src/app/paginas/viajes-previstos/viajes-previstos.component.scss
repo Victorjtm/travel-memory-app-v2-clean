@@ -635,6 +635,39 @@
           i {
             color: #f59e0b;
           }
+
+          &.con-desglose {
+            cursor: pointer;
+            padding-right: 7px;
+
+            &:hover, &.activo {
+              background: #fffbeb;
+              border-color: #fcd34d;
+              box-shadow: 0 2px 8px rgba(245, 158, 11, 0.15);
+            }
+          }
+
+          .badge-desglose-toggle {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 17px;
+            height: 17px;
+            border-radius: 50%;
+            background: rgba(245, 158, 11, 0.12);
+            color: #d97706;
+            font-size: 0.62rem;
+            margin-left: 2px;
+            transition: all 0.22s ease;
+
+            i {
+              color: #d97706;
+              transition: transform 0.22s ease;
+              &.rotado {
+                transform: rotate(180deg);
+              }
+            }
+          }
         }
 
         &.metric-steps {
