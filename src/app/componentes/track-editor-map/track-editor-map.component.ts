@@ -1538,15 +1538,16 @@ export class TrackEditorMapComponent implements OnInit, AfterViewInit, OnDestroy
     const ptA = this.gpxPoints[min];
     const ptB = this.gpxPoints[max];
 
-    const todayStr = new Date().toISOString().split('T')[0];
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
     if (ptA?.time) {
       const dtA = new Date(ptA.time as any);
       if (!isNaN(dtA.getTime())) {
-        this.customStartDate = `${dtA.getUTCFullYear()}-${String(dtA.getUTCMonth() + 1).padStart(2, '0')}-${String(dtA.getUTCDate()).padStart(2, '0')}`;
-        const hh = dtA.getUTCHours().toString().padStart(2, '0');
-        const mm = dtA.getUTCMinutes().toString().padStart(2, '0');
-        const ss = dtA.getUTCSeconds().toString().padStart(2, '0');
+        this.customStartDate = `${dtA.getFullYear()}-${String(dtA.getMonth() + 1).padStart(2, '0')}-${String(dtA.getDate()).padStart(2, '0')}`;
+        const hh = dtA.getHours().toString().padStart(2, '0');
+        const mm = dtA.getMinutes().toString().padStart(2, '0');
+        const ss = dtA.getSeconds().toString().padStart(2, '0');
         this.customStartTime = `${hh}:${mm}:${ss}`;
       }
     }
@@ -1557,10 +1558,10 @@ export class TrackEditorMapComponent implements OnInit, AfterViewInit, OnDestroy
     if (ptB?.time) {
       const dtB = new Date(ptB.time as any);
       if (!isNaN(dtB.getTime())) {
-        this.customEndDate = `${dtB.getUTCFullYear()}-${String(dtB.getUTCMonth() + 1).padStart(2, '0')}-${String(dtB.getUTCDate()).padStart(2, '0')}`;
-        const hh = dtB.getUTCHours().toString().padStart(2, '0');
-        const mm = dtB.getUTCMinutes().toString().padStart(2, '0');
-        const ss = dtB.getUTCSeconds().toString().padStart(2, '0');
+        this.customEndDate = `${dtB.getFullYear()}-${String(dtB.getMonth() + 1).padStart(2, '0')}-${String(dtB.getDate()).padStart(2, '0')}`;
+        const hh = dtB.getHours().toString().padStart(2, '0');
+        const mm = dtB.getMinutes().toString().padStart(2, '0');
+        const ss = dtB.getSeconds().toString().padStart(2, '0');
         this.customEndTime = `${hh}:${mm}:${ss}`;
       }
     }
@@ -1591,13 +1592,13 @@ export class TrackEditorMapComponent implements OnInit, AfterViewInit, OnDestroy
   public obtenerTimestampManual(fechaStr: string, horaStr: string): number {
     if (!fechaStr || !horaStr) return NaN;
     const partesHora = horaStr.split(':');
-    const hh = (partesHora[0] || '00').padStart(2, '0');
-    const mm = (partesHora[1] || '00').padStart(2, '0');
-    const ss = (partesHora[2] || '00').padStart(2, '0');
+    const hh = Number(partesHora[0] || '00');
+    const mm = Number(partesHora[1] || '00');
+    const ss = Number(partesHora[2] || '00');
 
     const partesFecha = fechaStr.split('-').map(Number);
-    if (partesFecha.length < 3 || partesFecha.some(isNaN)) return NaN;
-    const dt = new Date(Date.UTC(partesFecha[0], partesFecha[1] - 1, partesFecha[2], Number(hh), Number(mm), Number(ss)));
+    if (partesFecha.length < 3 || partesFecha.some(isNaN) || isNaN(hh) || isNaN(mm) || isNaN(ss)) return NaN;
+    const dt = new Date(partesFecha[0], partesFecha[1] - 1, partesFecha[2], hh, mm, ss);
     return dt.getTime();
   }
 
@@ -3257,11 +3258,11 @@ export class TrackEditorMapComponent implements OnInit, AfterViewInit, OnDestroy
       let fechaFull = '';
       if (pt.time) {
         const dateObj = new Date(pt.time);
-        const hh = dateObj.getUTCHours().toString().padStart(2, '0');
-        const mm = dateObj.getUTCMinutes().toString().padStart(2, '0');
-        const ss = dateObj.getUTCSeconds().toString().padStart(2, '0');
+        const hh = dateObj.getHours().toString().padStart(2, '0');
+        const mm = dateObj.getMinutes().toString().padStart(2, '0');
+        const ss = dateObj.getSeconds().toString().padStart(2, '0');
         horaText = `${hh}:${mm}:${ss}`;
-        fechaFull = dateObj.toLocaleDateString('es-ES', { timeZone: 'UTC' }) + ' ' + horaText;
+        fechaFull = dateObj.toLocaleDateString('es-ES') + ' ' + horaText;
       } else if (pt.timeAcum !== undefined) {
         const totalSec = Math.floor(pt.timeAcum);
         const hh = Math.floor(totalSec / 3600).toString().padStart(2, '0');
@@ -3385,7 +3386,7 @@ export class TrackEditorMapComponent implements OnInit, AfterViewInit, OnDestroy
 
       let horaFull = 'N/A';
       if (pt.time) {
-        horaFull = new Date(pt.time).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'UTC' });
+        horaFull = new Date(pt.time).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
       } else if (pt.timeAcum !== undefined) {
         const totalSec = Math.floor(pt.timeAcum);
         const hh = Math.floor(totalSec / 3600).toString().padStart(2, '0');

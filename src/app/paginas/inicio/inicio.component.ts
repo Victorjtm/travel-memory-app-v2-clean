@@ -150,6 +150,12 @@ export class InicioComponent implements OnInit {
       next: (tipos) => {
         this.tiposActividad = tipos;
         console.log('✅ Tipos de actividad cargados:', tipos.length);
+        if (!this.tipoActividadId && this.tiposActividad.length > 0) {
+          const preferido = this.tiposActividad.find((t: any) => 
+            /senderismo|caminar|paseo|ruta/i.test(t.nombre)
+          ) || this.tiposActividad[0];
+          this.tipoActividadId = preferido.id;
+        }
       },
       error: (error) => {
         console.error('❌ Error cargando tipos de actividad:', error);
@@ -160,6 +166,9 @@ export class InicioComponent implements OnInit {
           { id: 2, nombre: 'Conducir' },
           { id: 3, nombre: 'Ciclismo' }
         ];
+        if (!this.tipoActividadId) {
+          this.tipoActividadId = 1;
+        }
       }
     });
   }
@@ -327,9 +336,21 @@ export class InicioComponent implements OnInit {
       }
 
       // Autocompletar destino
-      const primeraFoto = this.manifestData.multimedia?.find((m: any) => m.tipo === 'foto');
-      if (primeraFoto?.gps) {
-        this.destinoViaje = this.manifestData.destino || 'España';
+      if (this.manifestData?.destino) {
+        this.destinoViaje = this.manifestData.destino;
+      } else if (this.manifestData?.nombre) {
+        const cleanNombre = this.manifestData.nombre.replace(/^Recorrido_(?:Dynamics_)?\d+_\d+/i, '').replace(/_/g, ' ').trim();
+        this.destinoViaje = cleanNombre || 'España';
+      } else {
+        this.destinoViaje = 'España';
+      }
+
+      // Preseleccionar tipo de actividad si no está seleccionado
+      if (!this.tipoActividadId && this.tiposActividad.length > 0) {
+        const preferido = this.tiposActividad.find((t: any) => 
+          /senderismo|caminar|paseo|ruta/i.test(t.nombre)
+        ) || this.tiposActividad[0];
+        this.tipoActividadId = preferido.id;
       }
 
       // Buscar si ya existe algún viaje coincidente para la fecha del recorrido
@@ -388,7 +409,7 @@ export class InicioComponent implements OnInit {
         console.log(`🔀 [Modo Dynamics] Detectados tramos de transporte (${this.resumenTramosTransporte}) y GPX de Reloj Xiaomi. Mostrando opción de ruta híbrida.`);
       } else {
         this.mostrarOpcionHibrida = false;
-        this.modoGpxImportacion = 'reloj';
+        this.modoGpxImportacion = watchGpx ? 'reloj' : 'audiofoto';
         this.resumenTramosTransporte = '';
       }
 
@@ -621,15 +642,20 @@ export class InicioComponent implements OnInit {
    * Confirma la importación y procesa los archivos
    */
   async confirmarImportacion() {
-    // Validar campos
-    if (!this.destinoViaje.trim()) {
-      alert('Por favor, ingresa el destino del viaje');
-      return;
+    // Validar y autocompletar campos
+    if (!this.destinoViaje || !this.destinoViaje.trim()) {
+      this.destinoViaje = 'España';
     }
 
     if (!this.tipoActividadId) {
-      alert('Por favor, selecciona el tipo de actividad');
-      return;
+      if (this.tiposActividad && this.tiposActividad.length > 0) {
+        const preferido = this.tiposActividad.find((t: any) => 
+          /senderismo|caminar|paseo|ruta/i.test(t.nombre)
+        ) || this.tiposActividad[0];
+        this.tipoActividadId = preferido.id;
+      } else {
+        this.tipoActividadId = 1;
+      }
     }
 
     console.log('🚀 Iniciando subida de archivos...');
@@ -676,7 +702,7 @@ export class InicioComponent implements OnInit {
       // Crear FormData
       const formData = new FormData();
       formData.append('destino', this.destinoViaje);
-      formData.append('tipoActividadId', this.tipoActividadId.toString());
+      formData.append('tipoActividadId', String(this.tipoActividadId || 1));
 
       // Si se seleccionó añadir a viaje existente, enviar viajeId
       if (this.modoImportacion === 'anadir_actividad' && this.viajeExistenteSeleccionadoId) {

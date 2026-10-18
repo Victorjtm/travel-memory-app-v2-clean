@@ -619,8 +619,9 @@
     <div class="modal-footer">
       <button class="app-button" (click)="cancelarImportacion()" [disabled]="importando">Cancelar</button>
       <button class="app-button primary" (click)="confirmarImportacion()"
-        [disabled]="importando || !destinoViaje || !tipoActividadId || (videosRequeridos && !videosSeleccionados && !ignorarVideos)">
-        Importar
+        [disabled]="importando || (videosRequeridos && !videosSeleccionados && !ignorarVideos)">
+        <i class="fa-solid fa-cloud-arrow-up" *ngIf="!importando"></i>
+        {{ importando ? 'Importando...' : 'Importar' }}
       </button>
     </div>
   </div>

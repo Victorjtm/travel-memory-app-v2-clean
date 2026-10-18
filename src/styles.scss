@@ -198,6 +198,31 @@ textarea:focus-visible {
   transform: translateY(0) scale(0.99);
 }
 
+.app-button:disabled,
+.app-button[disabled],
+.btn:disabled,
+.btn[disabled],
+.btn-primary:disabled,
+.btn-primary[disabled],
+.btn-confirm:disabled,
+.btn-confirm[disabled],
+.btn-agregar:disabled,
+.btn-agregar[disabled],
+.btn-retry:disabled,
+.btn-retry[disabled],
+.opcion:disabled,
+.opcion[disabled],
+.btn-plan:disabled,
+.btn-plan[disabled],
+.btn-volver:disabled,
+.btn-volver[disabled] {
+  opacity: 0.55 !important;
+  cursor: not-allowed !important;
+  transform: none !important;
+  box-shadow: none !important;
+  pointer-events: none;
+}
+
 .app-button.primary,
 .btn-primary,
 .btn-confirm,
