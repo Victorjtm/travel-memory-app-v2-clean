@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, ChangeDetectionStrategy, ChangeDetectorRef, NgZone } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectionStrategy, ChangeDetectorRef, NgZone, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
@@ -44,7 +44,10 @@ export class ArchivosComponent implements OnInit, OnDestroy {
   urlsArchivos: { [key: number]: string } = {};
   estadoCarga: { [key: number]: 'cargando' | 'listo' | 'error' } = {};
   targetScrollId: number | null = null;
-  modoGaleria = false; // ✨ NUEVA PROPIEDAD PARA VISTA GALERÍA
+  // Vista por defecto: galería (más visual). Se recuerda la última elegida.
+  modoGaleria = (() => {
+    try { return localStorage.getItem('archivos_vista') !== 'lista'; } catch { return true; }
+  })();
   filtroSoloSeleccionadasVideo = false; // 🎬 Filtro para ver únicamente fotos seleccionadas para vídeo
   actividad: Actividad | null = null; // ✨ Cabecera estilo Airbnb
   itinerario: Itinerario | null = null; // ✨ Cabecera estilo Airbnb
@@ -484,31 +487,462 @@ export class ArchivosComponent implements OnInit, OnDestroy {
     }
   }
 
+  /** Abre el visor a pantalla completa (fotos, vídeos y audios) sin salir de la página. */
   abrirModal(archivo: Archivo): void {
-    // ✨ LÓGICA NUEVA: Si es foto o imagen, abrir en nueva ventana con visualizador avanzado
-    if (archivo.tipo === 'foto' || archivo.tipo === 'imagen') {
-      const url = this.getFileUrl(archivo);
-      const descripcion = archivo.descripcion || '';
-
-      // Construir la URL completa para la nueva ventana
-      // Usamos window.location.origin para asegurar que sea relativo al host actual
-      const fullUrl = `${window.location.origin}/visualizador-foto?url=${encodeURIComponent(url)}&descripcion=${encodeURIComponent(descripcion)}`;
-
-      // Abrir en nueva ventana/pestaña
-      window.open(fullUrl, '_blank', 'noopener,noreferrer');
-      return;
-    }
-
-    // Comportamiento antiguo para Video y Audio
     this.archivoSeleccionado = archivo;
+    this.resetVisor(true);
     document.body.style.overflow = 'hidden';
     this.cdr.detectChanges();
   }
 
   cerrarModal(): void {
     this.archivoSeleccionado = null;
+    this.resetVisor(true);
     document.body.style.overflow = 'auto';
     this.cdr.detectChanges();
+  }
+
+  // ─── Zoom, rotación y mejora de foto en el visor ──────────────────────────
+  readonly ZOOM_MIN = 1;
+  readonly ZOOM_MAX = 8;
+  visorZoom = 1;
+  visorRotacion = 0;
+  visorEspejo = false;
+  visorPanX = 0;
+  visorPanY = 0;
+  visorBrillo = 100;
+  visorContraste = 100;
+  visorSaturacion = 100;
+  panelMejoraAbierto = false;
+  visorArrastrando = false;
+
+  private punteros = new Map<number, { x: number; y: number }>();
+  private distanciaPinch = 0;
+  private huboMultitoque = false;
+
+  /** Reduce la foto cuando, al girarla 90°, sobresaldría del espacio disponible. */
+  private visorAjusteGiro = 1;
+
+  get transformImagen(): string {
+    const z = this.visorZoom * this.visorAjusteGiro;
+    const sx = this.visorEspejo ? -z : z;
+    return `translate(${this.visorPanX}px, ${this.visorPanY}px) rotate(${this.visorRotacion}deg) scale(${sx}, ${z})`;
+  }
+
+  private calcularAjusteGiro(): void {
+    const giroVertical = Math.abs(this.visorRotacion / 90) % 2 === 1;
+    this.visorAjusteGiro = 1;
+    if (!giroVertical) return;
+    const caja = document.querySelector('.visor-media.es-foto') as HTMLElement | null;
+    const img = caja?.querySelector('img') as HTMLImageElement | null;
+    if (!caja || !img || !img.naturalWidth) return;
+    const cw = caja.clientWidth;
+    const ch = caja.clientHeight;
+    const fit = Math.min(cw / img.naturalWidth, ch / img.naturalHeight, 1e6);
+    const dw = img.naturalWidth * fit;
+    const dh = img.naturalHeight * fit;
+    this.visorAjusteGiro = Math.min(1, cw / dh, ch / dw);
+  }
+
+  get filtroImagen(): string {
+    return `brightness(${this.visorBrillo}%) contrast(${this.visorContraste}%) saturate(${this.visorSaturacion}%)`;
+  }
+
+  get hayAjustesDeMejora(): boolean {
+    return this.visorBrillo !== 100 || this.visorContraste !== 100 || this.visorSaturacion !== 100;
+  }
+
+  get esFotoVisor(): boolean {
+    const t = this.archivoSeleccionado?.tipo as string | undefined;
+    return t === 'foto' || t === 'imagen';
+  }
+
+  /** Vuelve a la vista inicial. Con `todo` también quita los ajustes de mejora. */
+  resetVisor(todo = false): void {
+    this.visorZoom = 1;
+    this.visorRotacion = 0;
+    this.visorAjusteGiro = 1;
+    this.visorEspejo = false;
+    this.visorPanX = 0;
+    this.visorPanY = 0;
+    this.punteros.clear();
+    this.visorArrastrando = false;
+    if (todo) {
+      this.visorBrillo = 100;
+      this.visorContraste = 100;
+      this.visorSaturacion = 100;
+      this.panelMejoraAbierto = false;
+      this.confirmandoReemplazo = false;
+      this.comparandoOriginal = false;
+    }
+  }
+
+  private fijarZoom(z: number): void {
+    this.visorZoom = Math.min(this.ZOOM_MAX, Math.max(this.ZOOM_MIN, z));
+    if (this.visorZoom === 1) {
+      this.visorPanX = 0;
+      this.visorPanY = 0;
+    }
+  }
+
+  zoomVisor(factor: number): void {
+    this.fijarZoom(this.visorZoom * factor);
+    this.cdr.markForCheck();
+  }
+
+  rotarVisor(grados: 90 | -90): void {
+    this.visorRotacion += grados;
+    this.calcularAjusteGiro();
+    this.visorPanX = 0;
+    this.visorPanY = 0;
+    this.cdr.markForCheck();
+  }
+
+  espejoVisor(): void {
+    this.visorEspejo = !this.visorEspejo;
+    this.cdr.markForCheck();
+  }
+
+  alternarPanelMejora(): void {
+    this.panelMejoraAbierto = !this.panelMejoraAbierto;
+    this.cdr.markForCheck();
+  }
+
+  /** Ajuste automático suave: algo más de luz, contraste y color. */
+  mejorarAutomatico(): void {
+    this.visorBrillo = 108;
+    this.visorContraste = 112;
+    this.visorSaturacion = 115;
+    this.cdr.markForCheck();
+  }
+
+  quitarMejora(): void {
+    this.visorBrillo = 100;
+    this.visorContraste = 100;
+    this.visorSaturacion = 100;
+    this.cdr.markForCheck();
+  }
+
+  // ─── Guardar la foto mejorada ─────────────────────────────────────────────
+  guardandoMejora = false;
+  avisoVisor = '';
+  avisoVisorError = false;
+  confirmandoReemplazo = false;
+  comparandoOriginal = false;
+  private temporizadorAviso: any = null;
+
+  /** Hay algo que guardar: ajustes de color, giro o volteo. */
+  get hayCambiosGuardables(): boolean {
+    return this.hayAjustesDeMejora || (this.visorRotacion % 360 !== 0) || this.visorEspejo;
+  }
+
+  /** La foto ya fue reemplazada antes y el servidor conserva el original. */
+  get tieneOriginalGuardado(): boolean {
+    try {
+      const m = JSON.parse(this.archivoSeleccionado?.metadatos || '{}');
+      return !!m && !!m._respaldo_original;
+    } catch {
+      return false;
+    }
+  }
+
+  get filtroImagenVisible(): string {
+    return this.comparandoOriginal ? 'none' : this.filtroImagen;
+  }
+
+  comparar(activo: boolean): void {
+    this.comparandoOriginal = activo;
+    this.cdr.markForCheck();
+  }
+
+  private mostrarAvisoVisor(texto: string, error = false): void {
+    this.avisoVisor = texto;
+    this.avisoVisorError = error;
+    clearTimeout(this.temporizadorAviso);
+    this.temporizadorAviso = setTimeout(() => {
+      this.avisoVisor = '';
+      this.cdr.markForCheck();
+    }, 4500);
+    this.cdr.markForCheck();
+  }
+
+  /** Dibuja la foto con los ajustes (luz, contraste, color, giro, volteo) y la devuelve como JPEG. */
+  private async generarImagenMejorada(archivo: Archivo): Promise<Blob> {
+    const resp = await fetch(this.getFileUrl(archivo));
+    if (!resp.ok) throw new Error('No se pudo leer la foto original');
+    const bitmap = await createImageBitmap(await resp.blob());
+
+    const giroVertical = Math.abs(this.visorRotacion / 90) % 2 === 1;
+    const w = giroVertical ? bitmap.height : bitmap.width;
+    const h = giroVertical ? bitmap.width : bitmap.height;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('El navegador no permite editar la imagen');
+
+    const soportaFiltro = typeof (ctx as any).filter === 'string';
+    if (soportaFiltro) (ctx as any).filter = this.filtroImagen;
+
+    ctx.translate(w / 2, h / 2);
+    ctx.rotate((this.visorRotacion * Math.PI) / 180);
+    if (this.visorEspejo) ctx.scale(-1, 1);
+    ctx.drawImage(bitmap, -bitmap.width / 2, -bitmap.height / 2);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    bitmap.close?.();
+
+    if (!soportaFiltro && this.hayAjustesDeMejora) {
+      // Navegadores sin ctx.filter: se aplica el ajuste píxel a píxel
+      const img = ctx.getImageData(0, 0, w, h);
+      const d = img.data;
+      const b = this.visorBrillo / 100, c = this.visorContraste / 100, s = this.visorSaturacion / 100;
+      for (let i = 0; i < d.length; i += 4) {
+        let r = d[i] * b, g = d[i + 1] * b, bl = d[i + 2] * b;
+        r = (r - 128) * c + 128; g = (g - 128) * c + 128; bl = (bl - 128) * c + 128;
+        const gris = 0.299 * r + 0.587 * g + 0.114 * bl;
+        d[i] = Math.max(0, Math.min(255, gris + (r - gris) * s));
+        d[i + 1] = Math.max(0, Math.min(255, gris + (g - gris) * s));
+        d[i + 2] = Math.max(0, Math.min(255, gris + (bl - gris) * s));
+      }
+      ctx.putImageData(img, 0, 0);
+    }
+
+    return await new Promise<Blob>((ok, fallo) =>
+      canvas.toBlob(bl => (bl ? ok(bl) : fallo(new Error('No se pudo crear la imagen'))), 'image/jpeg', 0.92)
+    );
+  }
+
+  private nombreBase(archivo: Archivo): string {
+    return (archivo.nombreArchivo || 'foto').replace(/\.[^.]+$/, '');
+  }
+
+  /** Guarda la foto mejorada como una foto nueva de la actividad; la original no se toca. */
+  async guardarMejoradaComoCopia(): Promise<void> {
+    const original = this.archivoSeleccionado;
+    if (!original || this.guardandoMejora) return;
+    this.guardandoMejora = true;
+    this.cdr.markForCheck();
+    try {
+      const blob = await this.generarImagenMejorada(original);
+      const nombre = `${this.nombreBase(original)}_mejorada.jpg`;
+      const fd = new FormData();
+      fd.append('archivos', new File([blob], nombre, { type: 'image/jpeg' }));
+      fd.append('actividadId', String(original.actividadId ?? this.actividadId));
+      fd.append('tipo', 'foto');
+      if (original.descripcion) fd.append('descripcion', original.descripcion);
+      if (original.horaCaptura) fd.append('horaCaptura', original.horaCaptura);
+      if (original.geolocalizacion) fd.append('geolocalizacion', original.geolocalizacion);
+      if (original.fechaCreacion) fd.append('fechaCreacion', original.fechaCreacion);
+
+      const res: any = await firstValueFrom(this.archivoService.subirArchivos(fd));
+      if (res?.duplicados > 0 && !res?.insertados) {
+        this.mostrarAvisoVisor('Ya existe una copia mejorada con ese nombre. Bórrala primero si quieres crear otra.', true);
+      } else {
+        this.mostrarAvisoVisor('✓ Copia guardada en esta actividad. La original no ha cambiado.');
+        this.cargarArchivos();
+      }
+    } catch (err: any) {
+      console.error('Error guardando copia mejorada', err);
+      this.mostrarAvisoVisor('No se pudo guardar la copia. Inténtalo de nuevo.', true);
+    } finally {
+      this.guardandoMejora = false;
+      this.cdr.markForCheck();
+    }
+  }
+
+  pedirConfirmacionReemplazo(): void {
+    this.confirmandoReemplazo = true;
+    this.cdr.markForCheck();
+  }
+
+  cancelarReemplazo(): void {
+    this.confirmandoReemplazo = false;
+    this.cdr.markForCheck();
+  }
+
+  /** Cambia la foto de la ruta por la mejorada. El servidor guarda la original para poder volver. */
+  async reemplazarOriginal(): Promise<void> {
+    const original = this.archivoSeleccionado;
+    if (!original || this.guardandoMejora) return;
+    this.confirmandoReemplazo = false;
+    this.guardandoMejora = true;
+    this.cdr.markForCheck();
+    try {
+      const blob = await this.generarImagenMejorada(original);
+      const fd = new FormData();
+      fd.append('archivo', new File([blob], original.nombreArchivo || 'foto.jpg', { type: 'image/jpeg' }));
+      const res = await firstValueFrom(this.archivoService.reemplazarImagen(original.id, fd));
+      this.aplicarCambioDeRuta(original, res.rutaArchivo, res.metadatos);
+      this.mostrarAvisoVisor('✓ Foto reemplazada. Puedes volver a la original cuando quieras.');
+    } catch (err: any) {
+      console.error('Error reemplazando foto', err);
+      this.mostrarAvisoVisor('No se pudo reemplazar la foto. La original sigue igual.', true);
+    } finally {
+      this.guardandoMejora = false;
+      this.cdr.markForCheck();
+    }
+  }
+
+  async volverAlOriginal(): Promise<void> {
+    const actual = this.archivoSeleccionado;
+    if (!actual || this.guardandoMejora) return;
+    this.guardandoMejora = true;
+    this.cdr.markForCheck();
+    try {
+      const res = await firstValueFrom(this.archivoService.restaurarOriginal(actual.id));
+      this.aplicarCambioDeRuta(actual, res.rutaArchivo, res.metadatos);
+      this.mostrarAvisoVisor('✓ Has vuelto a la foto original.');
+    } catch (err: any) {
+      console.error('Error restaurando original', err);
+      const msg = err?.status === 410 ? 'El archivo original ya no está en el servidor.' : 'No se pudo volver a la original.';
+      this.mostrarAvisoVisor(msg, true);
+    } finally {
+      this.guardandoMejora = false;
+      this.cdr.markForCheck();
+    }
+  }
+
+  /** Actualiza en pantalla la ruta de la foto (sin recargar) y obliga al navegador a pedirla de nuevo. */
+  private aplicarCambioDeRuta(archivo: Archivo, rutaArchivo: string, metadatos: string): void {
+    archivo.rutaArchivo = rutaArchivo;
+    archivo.metadatos = metadatos;
+    delete this.urlsArchivos[archivo.id];
+    const url = this.getFileUrl(archivo);
+    this.urlsArchivos[archivo.id] = url + (url.includes('?') ? '&' : '?') + 'v=' + Date.now();
+    this.resetVisor(true);
+    this.archivos = [...this.archivos];
+    this.cdr.detectChanges();
+  }
+
+  onRuedaVisor(ev: WheelEvent): void {
+    if (!this.esFotoVisor) return;
+    ev.preventDefault();
+    this.fijarZoom(this.visorZoom * (ev.deltaY < 0 ? 1.15 : 1 / 1.15));
+    this.cdr.markForCheck();
+  }
+
+  onDobleClicVisor(ev: MouseEvent): void {
+    ev.stopPropagation();
+    this.fijarZoom(this.visorZoom > 1 ? 1 : 2.5);
+    this.cdr.markForCheck();
+  }
+
+  onPunteroAbajo(ev: PointerEvent): void {
+    if (!this.esFotoVisor) return;
+    (ev.currentTarget as HTMLElement).setPointerCapture?.(ev.pointerId);
+    this.punteros.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (this.punteros.size === 2) {
+      const [a, b] = Array.from(this.punteros.values());
+      this.distanciaPinch = Math.hypot(a.x - b.x, a.y - b.y);
+    }
+    this.visorArrastrando = this.visorZoom > 1;
+  }
+
+  onPunteroMueve(ev: PointerEvent): void {
+    const previo = this.punteros.get(ev.pointerId);
+    if (!previo) return;
+    const actual = { x: ev.clientX, y: ev.clientY };
+    this.punteros.set(ev.pointerId, actual);
+
+    if (this.punteros.size === 2) {
+      // Pellizco: zoom con dos dedos
+      const [a, b] = Array.from(this.punteros.values());
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (this.distanciaPinch > 0) this.fijarZoom(this.visorZoom * (d / this.distanciaPinch));
+      this.distanciaPinch = d;
+      this.cdr.markForCheck();
+      return;
+    }
+    if (this.punteros.size === 1 && this.visorZoom > 1) {
+      // Arrastrar para recorrer la foto ampliada
+      this.visorPanX += actual.x - previo.x;
+      this.visorPanY += actual.y - previo.y;
+      this.cdr.markForCheck();
+    }
+  }
+
+  onPunteroArriba(ev: PointerEvent): void {
+    this.punteros.delete(ev.pointerId);
+    if (this.punteros.size < 2) this.distanciaPinch = 0;
+    if (this.punteros.size === 0) this.visorArrastrando = false;
+    this.cdr.markForCheck();
+  }
+
+  /** Archivos por los que se puede pasar con las flechas del visor (respeta el filtro activo). */
+  get archivosVisor(): Archivo[] {
+    return (this.archivosMostrados || []).filter(a =>
+      ['foto', 'imagen', 'video', 'audio'].includes(String(a.tipo))
+    );
+  }
+
+  get indiceVisor(): number {
+    if (!this.archivoSeleccionado) return -1;
+    return this.archivosVisor.findIndex(a => a.id === this.archivoSeleccionado!.id);
+  }
+
+  get hayAnteriorVisor(): boolean {
+    return this.indiceVisor > 0;
+  }
+
+  get haySiguienteVisor(): boolean {
+    const i = this.indiceVisor;
+    return i >= 0 && i < this.archivosVisor.length - 1;
+  }
+
+  /** Pasa al archivo anterior (-1) o siguiente (+1) dentro del visor. */
+  navegarVisor(direccion: -1 | 1): void {
+    const lista = this.archivosVisor;
+    const destino = this.indiceVisor + direccion;
+    if (destino < 0 || destino >= lista.length) return;
+    this.archivoSeleccionado = lista[destino];
+    this.resetVisor(false); // cada foto empieza sin zoom ni giro (los ajustes de color se mantienen)
+    this.cdr.detectChanges();
+  }
+
+  /** Abre la foto en el visualizador avanzado (zoom) en otra pestaña. */
+  abrirVisualizadorAvanzado(archivo: Archivo): void {
+    const url = this.getFileUrl(archivo);
+    const fullUrl = `${window.location.origin}/visualizador-foto?url=${encodeURIComponent(url)}&descripcion=${encodeURIComponent(archivo.descripcion || '')}`;
+    window.open(fullUrl, '_blank', 'noopener,noreferrer');
+  }
+
+  private toqueInicioX: number | null = null;
+
+  onToqueVisorInicio(ev: TouchEvent): void {
+    if (ev.touches.length > 1) this.huboMultitoque = true;
+    else this.huboMultitoque = false;
+    this.toqueInicioX = ev.changedTouches[0]?.clientX ?? null;
+  }
+
+  onToqueVisorFin(ev: TouchEvent): void {
+    if (this.toqueInicioX === null) return;
+    const dx = (ev.changedTouches[0]?.clientX ?? this.toqueInicioX) - this.toqueInicioX;
+    this.toqueInicioX = null;
+    // Con zoom o con dos dedos el gesto es de zoom/arrastre, no de cambio de foto
+    if (this.huboMultitoque || this.visorZoom > 1.05) return;
+    if (Math.abs(dx) < 60) return;
+    this.navegarVisor(dx < 0 ? 1 : -1); // deslizar a la izquierda = siguiente
+  }
+
+  @HostListener('document:keydown', ['$event'])
+  onTeclaVisor(ev: KeyboardEvent): void {
+    if (!this.archivoSeleccionado) return;
+    if (ev.key === 'Escape') this.cerrarModal();
+    else if (ev.key === 'ArrowRight') this.navegarVisor(1);
+    else if (ev.key === 'ArrowLeft') this.navegarVisor(-1);
+    else if (this.esFotoVisor && (ev.key === '+' || ev.key === '=')) this.zoomVisor(1.25);
+    else if (this.esFotoVisor && (ev.key === '-' || ev.key === '_')) this.zoomVisor(1 / 1.25);
+    else if (this.esFotoVisor && (ev.key === 'r' || ev.key === 'R')) this.rotarVisor(ev.shiftKey ? -90 : 90);
+    else if (this.esFotoVisor && ev.key === '0') { this.resetVisor(false); this.cdr.markForCheck(); }
+  }
+
+  /** Herramientas avanzadas (IA, GPS, fechas...) plegadas por defecto. */
+  mostrarHerramientas = false;
+
+  toggleHerramientas(): void {
+    this.mostrarHerramientas = !this.mostrarHerramientas;
+    this.cdr.markForCheck();
   }
 
   editarArchivo(archivo: Archivo): void {
@@ -672,12 +1106,12 @@ export class ArchivosComponent implements OnInit, OnDestroy {
 
   setVista(esGaleria: boolean): void {
     this.modoGaleria = esGaleria;
+    try { localStorage.setItem('archivos_vista', esGaleria ? 'galeria' : 'lista'); } catch { /* sin almacenamiento */ }
     this.cdr.detectChanges();
   }
 
   toggleVista(): void {
-    this.modoGaleria = !this.modoGaleria;
-    this.cdr.detectChanges();
+    this.setVista(!this.modoGaleria);
   }
 
   cargarDetallesCabecera(): void {

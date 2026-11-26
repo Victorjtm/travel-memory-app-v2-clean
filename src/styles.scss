@@ -107,6 +107,14 @@ textarea:focus-visible {
   margin: 0 auto;
 }
 
+/* Nombres largos sin espacios (p. ej. Recorrido_Dynamics_2026…) nunca ensanchan la página */
+.page-kicker,
+.page-title,
+.page-subtitle {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
 .page-kicker {
   margin: 0 0 10px;
   color: var(--app-primary-strong);

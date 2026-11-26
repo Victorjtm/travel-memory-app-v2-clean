@@ -2,7 +2,7 @@
   <div class="page-header">
     <p class="page-kicker">Sistema</p>
     <h1 class="page-title">Ajustes</h1>
-    <p class="page-subtitle">Mantenimiento, catalogos y herramientas para mantener la biblioteca de viajes limpia.</p>
+    <p class="page-subtitle">Categorías y herramientas para mantener tus viajes ordenados.</p>
   </div>
 
   <div class="opciones-configuracion">
@@ -10,15 +10,15 @@
       <i class="fa-solid fa-tags"></i>
       <span>
         <strong>Tipos de actividad</strong>
-        <small>Define categorias para ordenar itinerarios y archivos.</small>
+        <small>Crea las categorías (senderismo, museo, playa…) para ordenar tus actividades.</small>
       </span>
     </a>
 
     <a routerLink="/configuracion/archivos-sin-asignacion" class="opcion">
       <i class="fa-solid fa-folder-tree"></i>
       <span>
-        <strong>Archivos sin asignacion</strong>
-        <small>Revisa contenido pendiente de clasificar.</small>
+        <strong>Archivos sin clasificar</strong>
+        <small>Fotos y vídeos que aún no están en ningún viaje.</small>
       </span>
     </a>
 
@@ -33,8 +33,8 @@
     <button class="opcion opcion-procesamiento" (click)="procesarGeolocalizacionMasiva()" [disabled]="procesando">
       <i class="fa-solid" [ngClass]="procesando ? 'fa-spinner fa-spin' : 'fa-location-crosshairs'"></i>
       <span>
-        <strong>{{ procesando ? 'Procesando geolocalizacion' : 'Extraer geolocalizacion' }}</strong>
-        <small>{{ procesando ? 'Esto puede tardar varios minutos.' : 'Busca coordenadas GPS dentro de tus fotos.' }}</small>
+        <strong>{{ procesando ? 'Leyendo ubicaciones' : 'Leer ubicación de las fotos' }}</strong>
+        <small>{{ procesando ? 'Puede tardar unos minutos. Puedes seguir usando la app.' : 'Busca en tus fotos dónde se hicieron. No borra ni cambia las fotos.' }}</small>
       </span>
     </button>
   </div>

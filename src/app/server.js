@@ -7382,6 +7382,74 @@ app.put('/archivos/:id/archivo', upload.single('archivo'), async (req, res) => {
   }
 });
 
+// 🖼️ Sustituye la imagen de un archivo por una versión mejorada, CONSERVANDO el original
+// en disco para poder volver a él (POST /archivos/:id/restaurar-original).
+app.post('/archivos/:id/reemplazar-imagen', upload.single('archivo'), async (req, res) => {
+  const id = req.params.id;
+  const nuevo = req.file;
+  if (!nuevo) return res.status(400).json({ error: 'No se envió la imagen mejorada' });
+
+  const borrarNuevo = () => { try { fs.unlinkSync(path.join(uploadsPath, nuevo.filename)); } catch (e) { /* ignorar */ } };
+
+  try {
+    const fila = await dbQuery.get('SELECT id, rutaArchivo, metadatos, tipo FROM archivos WHERE id = ?', [id]);
+    if (!fila) { borrarNuevo(); return res.status(404).json({ error: 'Archivo no encontrado' }); }
+    if (fila.tipo !== 'foto' && fila.tipo !== 'imagen') { borrarNuevo(); return res.status(400).json({ error: 'Solo se pueden reemplazar fotos' }); }
+
+    let meta = {};
+    try { meta = JSON.parse(fila.metadatos || '{}') || {}; } catch (e) { meta = {}; }
+    // Si ya había una mejora anterior se conserva la primera ruta original
+    const respaldo = meta._respaldo_original || fila.rutaArchivo;
+    const mejoradaAnterior = meta._respaldo_original ? fila.rutaArchivo : null;
+    meta._respaldo_original = respaldo;
+
+    await dbQuery.run(
+      "UPDATE archivos SET rutaArchivo = ?, metadatos = ?, fechaActualizacion = datetime('now') WHERE id = ?",
+      [nuevo.filename, JSON.stringify(meta), id]
+    );
+
+    // La mejora anterior (no el original) ya no hace falta
+    if (mejoradaAnterior && mejoradaAnterior !== respaldo) {
+      try { fs.unlinkSync(path.join(uploadsPath, String(mejoradaAnterior).replace(/^uploads[\\\/]/, ''))); } catch (e) { /* ignorar */ }
+    }
+
+    res.json({ ok: true, rutaArchivo: nuevo.filename, metadatos: JSON.stringify(meta) });
+  } catch (err) {
+    borrarNuevo();
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ↩️ Vuelve a la foto original guardada antes de reemplazarla por la mejorada
+app.post('/archivos/:id/restaurar-original', async (req, res) => {
+  const id = req.params.id;
+  try {
+    const fila = await dbQuery.get('SELECT id, rutaArchivo, metadatos FROM archivos WHERE id = ?', [id]);
+    if (!fila) return res.status(404).json({ error: 'Archivo no encontrado' });
+
+    let meta = {};
+    try { meta = JSON.parse(fila.metadatos || '{}') || {}; } catch (e) { meta = {}; }
+    const original = meta._respaldo_original;
+    if (!original) return res.status(400).json({ error: 'Este archivo no tiene un original guardado' });
+
+    const rutaOriginal = path.join(uploadsPath, String(original).replace(/^uploads[\\\/]/, ''));
+    if (!fs.existsSync(rutaOriginal)) return res.status(410).json({ error: 'El archivo original ya no existe en el servidor' });
+
+    const mejorada = fila.rutaArchivo;
+    delete meta._respaldo_original;
+    await dbQuery.run(
+      "UPDATE archivos SET rutaArchivo = ?, metadatos = ?, fechaActualizacion = datetime('now') WHERE id = ?",
+      [original, JSON.stringify(meta), id]
+    );
+    if (mejorada && mejorada !== original) {
+      try { fs.unlinkSync(path.join(uploadsPath, String(mejorada).replace(/^uploads[\\\/]/, ''))); } catch (e) { /* ignorar */ }
+    }
+    res.json({ ok: true, rutaArchivo: original, metadatos: JSON.stringify(meta) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.put('/archivos/:id', async (req, res) => {
   const id = req.params.id;
   const { actividadId, tipo, nombreArchivo, descripcion, horaCaptura, version, geolocalizacion, metadatos, fechaCreacion } = req.body;

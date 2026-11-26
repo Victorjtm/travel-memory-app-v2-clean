@@ -75,6 +75,15 @@
         {{ archivos.length }} {{ archivos.length === 1 ? 'archivo' : 'archivos' }}
       </span>
 
+      <!-- Botón para mostrar/ocultar las herramientas avanzadas -->
+      <button type="button" class="btn-herramientas" [class.activo]="mostrarHerramientas"
+        (click)="toggleHerramientas()" [attr.aria-expanded]="mostrarHerramientas">
+        <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
+        <span>Herramientas</span>
+        <i class="fa-solid fa-chevron-down chevron" aria-hidden="true"></i>
+      </button>
+
+      <div class="herramientas-panel" *ngIf="mostrarHerramientas">
       <!-- Grupo IA & Análisis -->
       <div class="chips-group ia-group" role="group" aria-label="Herramientas de Inteligencia Artificial">
         <!-- Analizar Fotos con IA (Visión Total - Lotes) -->
@@ -85,7 +94,7 @@
           [disabled]="!archivos || archivos.length === 0 || modoAsignandoDescripciones || analizandoConIA"
           title="Analiza el 100% de las fotos reales en lotes de 5 imágenes con Gemini Vision">
           <i class="fa-solid fa-eye"></i>
-          <span>Visión Total (IA)</span>
+          <span>Describir todas (IA)</span>
         </button>
 
         <!-- Analizar Fotos con IA (Foto Testigo) -->
@@ -96,7 +105,7 @@
           [disabled]="!archivos || archivos.length === 0 || modoAsignandoDescripciones || analizandoConIA"
           title="Analiza fotos usando Gemini Vision con clustering y foto testigo">
           <i class="fa-solid fa-wand-magic-sparkles"></i>
-          <span>Foto Testigo (IA)</span>
+          <span>Describir por grupos (IA)</span>
         </button>
 
         <!-- Importar Descripciones (JSON) -->
@@ -107,7 +116,7 @@
           [disabled]="!archivos || archivos.length === 0 || modoAsignandoDescripciones"
           title="Importar descripciones JSON para las fotos">
           <i class="fa-solid fa-file-import"></i>
-          <span>Importar JSON</span>
+          <span>Importar descripciones</span>
         </button>
       </div>
 
@@ -121,7 +130,7 @@
           [disabled]="!archivos || archivos.length === 0 || modoAsignandoLocalizacion || modoAsignandoDescripciones"
           title="Asigna coordenadas GPS basándose en la proximidad temporal de las fotos">
           <i class="fa-solid fa-location-dot"></i>
-          <span>Asignar GPS</span>
+          <span>Poner ubicación</span>
         </button>
 
         <!-- Corregir fechas automáticamente -->
@@ -132,7 +141,7 @@
           [disabled]="!archivos || archivos.length === 0"
           title="Extrae fechas de los nombres de archivo y actualiza itinerario y viaje">
           <i class="fa-solid fa-calendar-check"></i>
-          <span>Fechas Auto</span>
+          <span>Corregir fechas</span>
         </button>
 
         <!-- Separar por días -->
@@ -143,8 +152,9 @@
           [disabled]="!archivos || archivos.length === 0 || modoAsignandoLocalizacion"
           title="Crea un itinerario y actividad por cada día detectado en los archivos">
           <i class="fa-solid fa-calendar-day"></i>
-          <span>Separar Días</span>
+          <span>Separar por días</span>
         </button>
+      </div>
       </div>
     </div>
 
@@ -180,30 +190,30 @@
       </div>
       <div class="textos-seleccion-video">
         <div class="titulo-seleccion-video">
-          <strong>Selección para Vídeo MP4 y Recorrido</strong>
+          <strong>Elegir para el vídeo</strong>
           <span class="badge-contador-video" [class.destacado]="totalFotosSeleccionadasVideo > 0">
-            {{ totalFotosSeleccionadasVideo }} / {{ totalArchivosMultimedia }} seleccionados
+            {{ totalFotosSeleccionadasVideo }} de {{ totalArchivosMultimedia }}
           </span>
         </div>
         <p class="detalle-seleccion-video" *ngIf="totalFotosSeleccionadasVideo === 0">
-          Ningún archivo multimedia seleccionado: se incluirán <strong>todos</strong> (fotos, vídeos y audios) en el vídeo y recorrido.
+          Sin elegir ninguno, el vídeo incluirá <strong>todos</strong>. Marca los que quieras con <strong>+ Vídeo</strong>.
         </p>
         <p class="detalle-seleccion-video con-filtro" *ngIf="totalFotosSeleccionadasVideo > 0">
-          ✨ Se incluirán <strong>únicamente los {{ totalFotosSeleccionadasVideo }} archivos</strong> (fotos, vídeos o audios) seleccionados en la película y el recorrido.
+          ✨ El vídeo incluirá <strong>solo los {{ totalFotosSeleccionadasVideo }}</strong> que has marcado.
         </p>
       </div>
     </div>
 
     <div class="botones-seleccion-video">
       <button type="button" class="btn-video-action" (click)="seleccionarTodasParaVideo(true)" title="Marcar todos los archivos multimedia (fotos, vídeos, audios) para el vídeo y recorrido">
-        <i class="fa-solid fa-check-double"></i> Seleccionar todos
+        <i class="fa-solid fa-check-double"></i> Marcar todos
       </button>
       <button type="button" class="btn-video-action btn-desmarcar" (click)="seleccionarTodasParaVideo(false)" [disabled]="totalFotosSeleccionadasVideo === 0" title="Desmarcar todos los archivos multimedia">
-        <i class="fa-solid fa-xmark"></i> Desmarcar todos
+        <i class="fa-solid fa-xmark"></i> Quitar todos
       </button>
       <button type="button" class="btn-video-action btn-filtro-ver" [class.activo]="filtroSoloSeleccionadasVideo" (click)="toggleFiltroSoloVideo()" [disabled]="totalFotosSeleccionadasVideo === 0 && !filtroSoloSeleccionadasVideo" title="Filtrar vista para ver sólo los archivos multimedia que saldrán en el vídeo y recorrido">
         <i class="fa-solid" [class.fa-eye]="!filtroSoloSeleccionadasVideo" [class.fa-layer-group]="filtroSoloSeleccionadasVideo"></i>
-        {{ filtroSoloSeleccionadasVideo ? 'Mostrar todos' : 'Ver solo para vídeo' }}
+        {{ filtroSoloSeleccionadasVideo ? 'Mostrar todos' : 'Ver solo las marcadas' }}
       </button>
     </div>
   </div>
@@ -299,59 +309,135 @@
   <!-- FIN: Lista de archivos -->
 
   <!-- ════════════════════════════════════════════════════════════════════════════ -->
-  <!-- 🪟 MODAL 1: VISUALIZACIÓN AMPLIADA DE ARCHIVO (Foto/Video/Audio) -->
+  <!-- 🖼️ VISOR A PANTALLA COMPLETA (fotos, vídeos y audios) con flechas y deslizamiento -->
   <!-- ════════════════════════════════════════════════════════════════════════════ -->
-  <div class="modal-backdrop" *ngIf="archivoSeleccionado" (click)="cerrarModal()" role="dialog"
-    aria-label="Vista ampliada del archivo">
+  <div class="visor-archivo" *ngIf="archivoSeleccionado" role="dialog" aria-modal="true"
+    aria-label="Vista ampliada del archivo" (click)="cerrarModal()"
+    (touchstart)="onToqueVisorInicio($event)" (touchend)="onToqueVisorFin($event)">
 
-    <div class="modal-content" (click)="$event.stopPropagation()">
+    <div class="visor-barra" (click)="$event.stopPropagation()">
+      <span class="visor-contador" *ngIf="indiceVisor >= 0">{{ indiceVisor + 1 }} / {{ archivosVisor.length }}</span>
+      <div class="visor-barra-acciones">
+        <button type="button" class="visor-btn" (click)="descargarArchivo(archivoSeleccionado.id)" title="Descargar" aria-label="Descargar">
+          <i class="fa-solid fa-download"></i>
+        </button>
+        <button type="button" class="visor-btn" (click)="cerrarModal()" title="Cerrar (Esc)" aria-label="Cerrar visor">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+    </div>
 
-      <!-- Botón cerrar -->
-      <button class="btn-cerrar-modal" (click)="cerrarModal()" title="Cerrar modal (ESC)">
-        <i class="fa fa-times"></i>
-      </button>
+    <button type="button" class="visor-flecha izq" *ngIf="hayAnteriorVisor"
+      (click)="navegarVisor(-1); $event.stopPropagation()" aria-label="Anterior">
+      <i class="fa-solid fa-chevron-left"></i>
+    </button>
+    <button type="button" class="visor-flecha der" *ngIf="haySiguienteVisor"
+      (click)="navegarVisor(1); $event.stopPropagation()" aria-label="Siguiente">
+      <i class="fa-solid fa-chevron-right"></i>
+    </button>
 
-      <!-- Contenido media: Imagen -->
-      <div *ngIf="archivoSeleccionado.tipo === 'foto' || archivoSeleccionado.tipo === 'imagen'" class="modal-media">
-        <img [src]="getFileUrl(archivoSeleccionado)" [alt]="archivoSeleccionado.descripcion"
-          (error)="onImgError($event)" crossorigin="anonymous">
+    <div class="visor-media" [class.es-foto]="esFotoVisor" [class.arrastrable]="visorZoom > 1" [class.arrastrando]="visorArrastrando"
+      (click)="$event.stopPropagation()"
+      (wheel)="onRuedaVisor($event)"
+      (pointerdown)="onPunteroAbajo($event)" (pointermove)="onPunteroMueve($event)"
+      (pointerup)="onPunteroArriba($event)" (pointercancel)="onPunteroArriba($event)"
+      (dblclick)="esFotoVisor && onDobleClicVisor($event)">
+      <img *ngIf="esFotoVisor"
+        [src]="getFileUrl(archivoSeleccionado)" [alt]="archivoSeleccionado.descripcion || archivoSeleccionado.nombreArchivo"
+        [style.transform]="transformImagen" [style.filter]="filtroImagenVisible"
+        draggable="false" (dragstart)="$event.preventDefault()"
+        (error)="onImgError($event)">
+
+      <video *ngIf="archivoSeleccionado.tipo === 'video'" controls autoplay playsinline
+        [src]="getFileUrl(archivoSeleccionado)"></video>
+
+      <div class="visor-audio" *ngIf="archivoSeleccionado.tipo === 'audio'">
+        <i class="fa-solid fa-microphone-lines"></i>
+        <audio controls autoplay [src]="getFileUrl(archivoSeleccionado)"></audio>
+      </div>
+    </div>
+
+    <!-- Herramientas de foto: zoom, giro, espejo y mejora de color -->
+    <div class="visor-herramientas" *ngIf="esFotoVisor" (click)="$event.stopPropagation()" role="toolbar" aria-label="Herramientas de foto">
+      <div class="panel-mejora" *ngIf="panelMejoraAbierto">
+        <div class="panel-mejora-cabecera">
+          <strong><i class="fa-solid fa-sliders"></i> Mejorar foto</strong>
+          <button type="button" class="panel-mejora-cerrar" (click)="alternarPanelMejora()" aria-label="Ocultar panel de mejora" title="Ocultar panel (los ajustes se mantienen)">
+            <i class="fa-solid fa-chevron-down"></i>
+          </button>
+        </div>
+        <label>
+          <span><i class="fa-regular fa-sun"></i> Luz <b>{{ visorBrillo }}%</b></span>
+          <input type="range" min="50" max="150" step="1" [(ngModel)]="visorBrillo">
+        </label>
+        <label>
+          <span><i class="fa-solid fa-circle-half-stroke"></i> Contraste <b>{{ visorContraste }}%</b></span>
+          <input type="range" min="50" max="150" step="1" [(ngModel)]="visorContraste">
+        </label>
+        <label>
+          <span><i class="fa-solid fa-droplet"></i> Color <b>{{ visorSaturacion }}%</b></span>
+          <input type="range" min="0" max="200" step="1" [(ngModel)]="visorSaturacion">
+        </label>
+        <div class="panel-mejora-acciones">
+          <button type="button" class="chip-mejora" (click)="mejorarAutomatico()"><i class="fa-solid fa-wand-magic-sparkles"></i> Automática</button>
+          <button type="button" class="chip-mejora" (click)="quitarMejora()" [disabled]="!hayAjustesDeMejora"><i class="fa-solid fa-rotate-left"></i> Quitar</button>
+          <button type="button" class="chip-mejora" [disabled]="!hayCambiosGuardables"
+            (pointerdown)="comparar(true)" (pointerup)="comparar(false)" (pointerleave)="comparar(false)" (pointercancel)="comparar(false)"
+            title="Mantén pulsado para ver la foto sin cambios"><i class="fa-regular fa-eye"></i> Ver original</button>
+        </div>
+
+        <div class="panel-guardar" *ngIf="hayCambiosGuardables && !confirmandoReemplazo">
+          <button type="button" class="chip-guardar principal" (click)="guardarMejoradaComoCopia()" [disabled]="guardandoMejora">
+            <i class="fa-solid" [ngClass]="guardandoMejora ? 'fa-spinner fa-spin' : 'fa-floppy-disk'"></i> Guardar como copia
+          </button>
+          <button type="button" class="chip-guardar" (click)="pedirConfirmacionReemplazo()" [disabled]="guardandoMejora">
+            <i class="fa-solid fa-arrow-right-arrow-left"></i> Reemplazar la original
+          </button>
+        </div>
+        <div class="panel-confirmar" *ngIf="confirmandoReemplazo">
+          <p>La foto de esta ruta pasará a ser la mejorada. Guardamos la original por si quieres volver a ella.</p>
+          <div class="panel-guardar">
+            <button type="button" class="chip-guardar principal" (click)="reemplazarOriginal()">Sí, reemplazar</button>
+            <button type="button" class="chip-guardar" (click)="cancelarReemplazo()">Cancelar</button>
+          </div>
+        </div>
+        <div class="panel-guardar" *ngIf="tieneOriginalGuardado && !confirmandoReemplazo">
+          <button type="button" class="chip-guardar" (click)="volverAlOriginal()" [disabled]="guardandoMejora">
+            <i class="fa-solid fa-clock-rotate-left"></i> Volver a la original
+          </button>
+        </div>
+        <p class="aviso-mejora">Sin guardar, los ajustes solo cambian cómo la ves.</p>
       </div>
 
-      <!-- Contenido media: Video -->
-      <div *ngIf="archivoSeleccionado.tipo === 'video'" class="modal-media">
-        <video controls autoplay>
-          <source [src]="getFileUrl(archivoSeleccionado)"
-            [type]="'video/' + getFileExtension(archivoSeleccionado.nombreArchivo)">
-          Tu navegador no soporta el elemento de video.
-        </video>
+      <div class="aviso-visor" *ngIf="avisoVisor" [class.error]="avisoVisorError" role="status">{{ avisoVisor }}</div>
+
+      <div class="barra-herramientas">
+        <button type="button" class="herr-btn" (click)="zoomVisor(1 / 1.4)" [disabled]="visorZoom <= ZOOM_MIN" title="Alejar (−)" aria-label="Alejar"><i class="fa-solid fa-magnifying-glass-minus"></i></button>
+        <span class="herr-zoom" aria-live="polite">{{ (visorZoom * 100) | number:'1.0-0' }}%</span>
+        <button type="button" class="herr-btn" (click)="zoomVisor(1.4)" [disabled]="visorZoom >= ZOOM_MAX" title="Acercar (+)" aria-label="Acercar"><i class="fa-solid fa-magnifying-glass-plus"></i></button>
+        <span class="herr-sep"></span>
+        <button type="button" class="herr-btn" (click)="rotarVisor(-90)" title="Girar a la izquierda" aria-label="Girar a la izquierda"><i class="fa-solid fa-rotate-left"></i></button>
+        <button type="button" class="herr-btn" (click)="rotarVisor(90)" title="Girar a la derecha (R)" aria-label="Girar a la derecha"><i class="fa-solid fa-rotate-right"></i></button>
+        <button type="button" class="herr-btn" (click)="espejoVisor()" [class.activo]="visorEspejo" title="Voltear" aria-label="Voltear"><i class="fa-solid fa-left-right"></i></button>
+        <span class="herr-sep"></span>
+        <button type="button" class="herr-btn herr-texto" (click)="alternarPanelMejora()" [class.activo]="panelMejoraAbierto || hayAjustesDeMejora" aria-label="Mejorar foto"><i class="fa-solid fa-sliders"></i><span>Mejorar</span><span class="punto-cambios" *ngIf="hayCambiosGuardables && !panelMejoraAbierto" aria-label="Hay cambios sin guardar"></span></button>
+        <button type="button" class="herr-btn" (click)="resetVisor(false)" title="Volver a la vista inicial (0)" aria-label="Restablecer vista"><i class="fa-solid fa-expand"></i></button>
       </div>
+    </div>
 
-      <!-- Contenido media: Audio -->
-      <div *ngIf="archivoSeleccionado.tipo === 'audio'" class="modal-media">
-        <audio controls autoplay>
-          <source [src]="getFileUrl(archivoSeleccionado)"
-            [type]="'audio/' + getFileExtension(archivoSeleccionado.nombreArchivo)">
-          Tu navegador no soporta el elemento de audio.
-        </audio>
-      </div>
-
-      <!-- Información del archivo -->
-      <div class="modal-info">
-        <h3>{{ archivoSeleccionado.nombreArchivo }}</h3>
-        <p><strong>Descripción:</strong> {{ archivoSeleccionado.descripcion || 'Sin descripción' }}</p>
-        <p><strong>Fecha:</strong> {{ archivoSeleccionado.fechaCreacion | date:'dd/MM/yyyy' }}</p>
-        <p><strong>Hora:</strong> {{ archivoSeleccionado.horaCaptura || 'No especificada' }}</p>
-
-        <!-- Ubicación -->
-        <p class="ubicacion-modal">
-          <strong>📍 Ubicación:</strong>
-          <span>{{ getDireccionDisplay(archivoSeleccionado) }}</span>
-        </p>
-      </div>
-
+    <div class="visor-pie" (click)="$event.stopPropagation()">
+      <p class="visor-descripcion" *ngIf="archivoSeleccionado.descripcion">{{ archivoSeleccionado.descripcion }}</p>
+      <p class="visor-meta">
+        <span *ngIf="getDireccionDisplay(archivoSeleccionado) && getDireccionDisplay(archivoSeleccionado) !== 'No disponible'">
+          <i class="fa-solid fa-location-dot"></i> {{ getDireccionDisplay(archivoSeleccionado) }}
+        </span>
+        <span *ngIf="archivoSeleccionado.fechaCreacion">
+          <i class="fa-regular fa-calendar"></i> {{ archivoSeleccionado.fechaCreacion | date:'dd/MM/yyyy' }}<ng-container *ngIf="archivoSeleccionado.horaCaptura"> · {{ archivoSeleccionado.horaCaptura }}</ng-container>
+        </span>
+      </p>
     </div>
   </div>
-  <!-- FIN: Modal de visualización ampliada -->
+
 
   <!-- ════════════════════════════════════════════════════════════════════════════ -->
   <!-- 🗺️ MODAL 2: MAPA SATELITAL CON RUTA GPX INDIVIDUAL -->
@@ -439,11 +525,11 @@
   <!-- 🔘 BOTONES DE NAVEGACIÓN INFERIORES -->
   <div class="bottom-nav-bar" *ngIf="archivos && archivos.length > 0">
     <button class="btn-volver" (click)="volverAItinerario()" title="Volver a la lista de actividades">
-      <i class="fa-solid fa-arrow-left"></i> Volver a Actividades por Itinerario
+      <i class="fa-solid fa-arrow-left"></i> Volver a actividades
     </button>
 
     <button class="btn-libro" (click)="verEnFormatoLibro()" title="Ver en formato libro/álbum">
-      <i class="fa-solid fa-book-open"></i> Ver en formato Libro
+      <i class="fa-solid fa-book-open"></i> Ver como álbum
     </button>
   </div>
 

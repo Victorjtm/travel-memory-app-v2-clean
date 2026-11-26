@@ -2,9 +2,9 @@
   <div class="page-header">
     <div class="page-header-row">
       <div class="page-header-titles">
-        <p class="page-kicker">Recuerdos</p>
-        <h1 class="page-title">Mi memoria de viajes</h1>
-        <p class="page-subtitle">Gestiona destinos, itinerarios, álbumes y archivos asociados desde una sola vista.</p>
+        <p class="page-kicker">Viajes realizados</p>
+        <h1 class="page-title">Mis viajes</h1>
+        <p class="page-subtitle">Abre un viaje para ver sus días, fotos, mapa y álbum.</p>
       </div>
 
       <!-- Hilera minimalista de 3 iconos interactivos alineados a la derecha (Mobile-First) -->
@@ -16,7 +16,7 @@
           (click)="importarDesdeMovil()" 
           title="Importar nueva ruta desde el móvil" 
           aria-label="Añadir e importar ruta">
-          <i class="fa-solid fa-plus"></i>
+          <i class="fa-solid fa-plus"></i><span class="action-label">Importar</span>
         </button>
 
         <!-- 2. Botón 🔗 (Dropdown de unificación y deshacer) -->
@@ -26,7 +26,7 @@
           [matMenuTriggerFor]="menuUnificar" 
           title="Opciones de unificación de destinos" 
           aria-label="Opciones de unificación">
-          <i class="fa-solid fa-link"></i>
+          <i class="fa-solid fa-link"></i><span class="action-label">Unir</span>
           <span class="badge-dot-warning" *ngIf="ultimaUnificacion" title="Unificación disponible para deshacer"></span>
         </button>
 
@@ -37,7 +37,7 @@
           [matMenuTriggerFor]="menuOrganizar" 
           title="Modos de organización y vistas" 
           aria-label="Organizar y filtrar">
-          <i class="fa-solid fa-sliders"></i>
+          <i class="fa-solid fa-sliders"></i><span class="action-label">Vista</span>
         </button>
       </div>
     </div>
@@ -51,8 +51,8 @@
           <i class="fa-solid fa-compress"></i>
         </div>
         <div class="menu-text-box">
-          <span class="menu-item-title">Unificar destinos</span>
-          <span class="menu-item-sub">Reagrupar viajes del mismo destino</span>
+          <span class="menu-item-title">Unir viajes del mismo destino</span>
+          <span class="menu-item-sub">Junta en uno los viajes repetidos</span>
         </div>
       </div>
     </button>
@@ -63,9 +63,9 @@
           <i class="fa-solid fa-arrow-rotate-left"></i>
         </div>
         <div class="menu-text-box">
-          <span class="menu-item-title">Deshacer unificación</span>
+          <span class="menu-item-title">Deshacer la unión</span>
           <span class="menu-item-sub" *ngIf="ultimaUnificacion">Revertir {{ ultimaUnificacion.destino }}</span>
-          <span class="menu-item-sub text-muted" *ngIf="!ultimaUnificacion">Sin unificaciones pendientes</span>
+          <span class="menu-item-sub text-muted" *ngIf="!ultimaUnificacion">Nada que deshacer</span>
         </div>
       </div>
     </button>
@@ -79,8 +79,8 @@
           <i class="fa-solid fa-calendar-days"></i>
         </div>
         <div class="menu-text-box">
-          <span class="menu-item-title">{{ vistaModo === 'viajes' ? 'Ver por fechas' : 'Ver por viajes' }}</span>
-          <span class="menu-item-sub">{{ vistaModo === 'viajes' ? 'Organización cronológica continua' : 'Organización por carpetas de viaje' }}</span>
+          <span class="menu-item-title">{{ vistaModo === 'viajes' ? 'Ordenar por fecha' : 'Ordenar por viaje' }}</span>
+          <span class="menu-item-sub">{{ vistaModo === 'viajes' ? 'Todos los días en orden cronológico' : 'Agrupados por viaje' }}</span>
         </div>
         <span class="active-check" *ngIf="vistaModo === 'fechas'"><i class="fa-solid fa-check"></i></span>
       </div>
@@ -92,8 +92,8 @@
           <i class="fa-solid fa-map-pin"></i>
         </div>
         <div class="menu-text-box">
-          <span class="menu-item-title">Ver por mapa</span>
-          <span class="menu-item-sub">Visualizar destinos en mapa global</span>
+          <span class="menu-item-title">Ver en el mapa</span>
+          <span class="menu-item-sub">Todos tus destinos en un mapa</span>
         </div>
       </div>
     </button>
@@ -103,7 +103,7 @@
   <div class="airbnb-toolbar" *ngIf="vistaModo === 'viajes'">
     <div class="toolbar-info">
       <span class="trip-count-badge">
-        <i class="fa-solid fa-earth-americas"></i> {{ viajesPrevistos.length }} viajes registrados
+        <i class="fa-solid fa-earth-americas"></i> {{ viajesPrevistos.length }} viajes
       </span>
     </div>
 
@@ -356,10 +356,21 @@
           {{ viaje.descripcion }}
         </p>
 
+        <!-- Botón rápido directo a los itinerarios (días) del viaje -->
+        <div class="card-quick-actions">
+          <button
+            type="button"
+            class="btn-quick-itinerarios"
+            (click)="irAItinerarios(viaje.id); $event.stopPropagation()">
+            <i class="fa-solid fa-eye"></i>
+            <span>Ver Itinerarios</span>
+          </button>
+        </div>
+
         <!-- 5. PANEL DE ACCIONES INTERACTIVO: OCULTO POR DEFECTO, REVELADO AL PULSAR -->
         <div class="card-actions-drawer" [class.abierto]="viajeActivoId === viaje.id" (click)="$event.stopPropagation()">
           <div class="drawer-header">
-            <span class="drawer-title"><i class="fa-solid fa-sliders"></i> Opciones de viaje</span>
+            <span class="drawer-title"><i class="fa-solid fa-sliders"></i> Qué quieres hacer</span>
             <button type="button" class="btn-drawer-close" (click)="cerrarAcciones()" aria-label="Cerrar opciones">
               <i class="fa-solid fa-xmark"></i>
             </button>
@@ -383,7 +394,7 @@
 
             <button type="button" (click)="irAEditarViaje(viaje.id)" class="drawer-btn btn-edit">
               <i class="fa-solid fa-pen-to-square"></i>
-              <span>Actualizar</span>
+              <span>Editar</span>
             </button>
 
             <button type="button" (click)="eliminarViaje(viaje.id)" class="drawer-btn btn-delete">
@@ -423,8 +434,8 @@
   <div class="modal-import" (click)="$event.stopPropagation()">
     <div class="modal-header">
       <div>
-        <p class="page-kicker">Importación Móvil</p>
-        <h2>Preparar ruta importada</h2>
+        <p class="page-kicker">Importar desde el móvil</p>
+        <h2>Revisar antes de importar</h2>
       </div>
       <button class="btn-close" (click)="cancelarImportacion()" [disabled]="importando" aria-label="Cerrar modal">
         <i class="fa-solid fa-xmark"></i>
@@ -434,7 +445,7 @@
     <div class="modal-body">
       <div *ngIf="!importando">
         <div class="tracking-info app-card" *ngIf="manifestData">
-          <h3>Tracking detectado</h3>
+          <h3>Ruta encontrada</h3>
           <div class="info-grid">
             <div class="info-item">
               <strong>Nombre</strong>

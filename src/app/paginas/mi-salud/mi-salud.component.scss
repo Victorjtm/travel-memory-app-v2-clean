@@ -79,6 +79,22 @@
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   padding-bottom: 4px;
 
+  /* Móvil: las pestañas se reparten el ancho y el texto puede partirse en líneas */
+  @media (max-width: 640px) {
+    gap: 6px;
+
+    .tab-link {
+      flex: 1 1 0;
+      min-width: 0;
+      padding: 10px 8px;
+      font-size: 0.82rem;
+      flex-direction: column;
+      gap: 4px;
+      text-align: center;
+      line-height: 1.2;
+    }
+  }
+
   .tab-link {
     background: transparent;
     border: none;

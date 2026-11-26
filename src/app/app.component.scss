@@ -9,3 +9,10 @@
   width: 100%;
   padding: clamp(24px, 4vw, 52px) 0 clamp(42px, 7vw, 84px);
 }
+
+/* Deja sitio a la barra inferior de navegación en móvil */
+@media (max-width: 840px), (hover: none) {
+  .app-main {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+}

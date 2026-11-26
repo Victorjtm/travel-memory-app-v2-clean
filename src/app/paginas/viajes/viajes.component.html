@@ -1,19 +1,19 @@
 <section class="viajes-container">
   <div class="page-header">
     <div>
-      <p class="page-kicker">Planificacion</p>
-      <h1 class="page-title">Viajes futuros</h1>
-      <p class="page-subtitle">Planes creados con IA, listos para revisar, ajustar y convertir en itinerarios reales.</p>
+      <p class="page-kicker">Planificación</p>
+      <h1 class="page-title">Mis planes</h1>
+      <p class="page-subtitle">Viajes que aún no has hecho: revísalos, ajústalos y conviértelos en itinerarios.</p>
     </div>
     <a routerLink="/planificar-viaje" class="app-button primary">
       <i class="fa-solid fa-plus"></i>
-      Nuevo viaje
+      Nuevo plan
     </a>
   </div>
 
   <div class="loading-state app-card" *ngIf="cargando">
     <div class="spinner"></div>
-    <p>Cargando viajes...</p>
+    <p>Cargando tus planes...</p>
   </div>
 
   <div class="error-state app-card" *ngIf="error && !cargando">
@@ -25,7 +25,7 @@
 
   <div class="empty-state app-card" *ngIf="!cargando && !error && viajes.length === 0">
     <i class="fa-solid fa-map-location-dot"></i>
-    <h3>Aun no tienes viajes planificados</h3>
+    <h3>Aún no tienes planes de viaje</h3>
     <p>Empieza con el asistente de IA y guarda un primer borrador con destino, fechas y actividades.</p>
     <a routerLink="/planificar-viaje" class="app-button primary">Planificar con IA</a>
   </div>
@@ -35,7 +35,7 @@
       <div class="card-top">
         <span class="viaje-badge">
           <i class="fa-solid" [ngClass]="viaje.estado === 'migrado' ? 'fa-circle-check' : 'fa-calendar-check'"></i>
-          {{ viaje.estado || 'planificado' }}
+          {{ viaje.estado === 'migrado' ? 'Ya realizado' : 'Planificado' }}
         </span>
       </div>
 

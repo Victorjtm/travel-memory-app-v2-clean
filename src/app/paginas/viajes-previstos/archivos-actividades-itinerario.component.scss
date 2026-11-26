@@ -8,7 +8,7 @@
   display: flex;
   flex-direction: column;
   gap: 20px;
-  animation: appFadeUp 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: appFadeUp 420ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 @keyframes appFadeUp {
@@ -1748,4 +1748,535 @@
       cursor: not-allowed;
     }
   }
-}
+}
+
+/* =============================================================================
+   MEJORAS DE USABILIDAD: herramientas plegables, selección compacta, visor
+   ============================================================================= */
+
+// --- Botón "Herramientas" + panel plegable ---
+.btn-herramientas {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1.5px solid #e2e8f0;
+  background: #ffffff;
+  color: #334155;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+
+  .chevron {
+    font-size: 0.7rem;
+    transition: transform 0.2s ease;
+  }
+
+  &.activo {
+    background: #f0f9ff;
+    border-color: #7dd3fc;
+    color: #0369a1;
+
+    .chevron {
+      transform: rotate(180deg);
+    }
+  }
+}
+
+.herramientas-panel {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid #e2e8f0;
+  animation: fadeIn 0.2s ease-in-out;
+}
+
+// --- Barra de selección para vídeo: más compacta ---
+.barra-seleccion-video {
+  padding: 10px 16px;
+  gap: 10px;
+
+  .icono-video-wrapper {
+    width: 36px !important;
+    height: 36px !important;
+  }
+
+  .botones-seleccion-video {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  @media (max-width: 640px) {
+    padding: 10px 12px;
+    border-radius: 14px;
+
+    .info-seleccion-video {
+      width: 100%;
+      gap: 10px;
+    }
+
+    .detalle-seleccion-video {
+      font-size: 0.78rem;
+      margin: 2px 0 0;
+    }
+
+    .botones-seleccion-video {
+      width: 100%;
+
+      .btn-video-action {
+        flex: 1 1 auto;
+        justify-content: center;
+        min-height: 40px;
+      }
+    }
+  }
+}
+
+// --- Galería: dos columnas también en móvil (se ven más fotos) ---
+.contenedor-archivos.modo-galeria {
+  @media (max-width: 520px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+}
+
+// --- Navegación inferior: botones grandes y fáciles de pulsar ---
+.bottom-nav-bar {
+  @media (max-width: 640px) {
+    flex-direction: column;
+
+    button {
+      width: 100%;
+      min-height: 46px;
+      justify-content: center;
+    }
+  }
+}
+
+// --- Visor a pantalla completa ---
+.visor-archivo {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 10, 14, 0.94);
+  animation: fadeIn 0.2s ease-in-out;
+  color: #f8fafc;
+
+  .visor-barra {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: max(12px, env(safe-area-inset-top)) 16px 12px;
+    z-index: 2;
+    background: linear-gradient(to bottom, rgba(0, 0, 0, 0.55), transparent);
+  }
+
+  .visor-contador {
+    font-size: 0.9rem;
+    font-weight: 700;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14);
+  }
+
+  .visor-barra-acciones {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
+  }
+
+  .visor-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.05rem;
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.16);
+    cursor: pointer;
+    transition: background 0.18s ease;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.3);
+    }
+  }
+
+  .visor-flecha {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 2;
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    border: none;
+    font-size: 1.2rem;
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.16);
+    cursor: pointer;
+    transition: background 0.18s ease;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.32);
+    }
+
+    &.izq { left: 16px; }
+    &.der { right: 16px; }
+  }
+
+  .visor-media {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 64px 12px 8px;
+
+    img,
+    video {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      border-radius: 10px;
+    }
+  }
+
+  .visor-audio {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 20px;
+    padding: 24px;
+    border-radius: 20px;
+    background: rgba(255, 255, 255, 0.08);
+
+    i {
+      font-size: 3.5rem;
+      color: #a78bfa;
+    }
+
+    audio {
+      width: min(420px, 80vw);
+    }
+  }
+
+  .visor-pie {
+    flex: 0 0 auto;
+    width: min(900px, 100%);
+    padding: 8px 20px max(18px, env(safe-area-inset-bottom));
+    text-align: center;
+  }
+
+  .visor-descripcion {
+    margin: 0 0 6px;
+    font-size: 1rem;
+    line-height: 1.4;
+    max-height: 4.2em;
+    overflow-y: auto;
+  }
+
+  .visor-meta {
+    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px 16px;
+    font-size: 0.82rem;
+    color: #cbd5e1;
+  }
+
+  @media (max-width: 640px) {
+    // En el móvil se pasa de foto deslizando; las flechas se hacen más discretas
+    .visor-flecha {
+      width: 42px;
+      height: 42px;
+      opacity: 0.8;
+
+      &.izq { left: 6px; }
+      &.der { right: 6px; }
+    }
+
+    .visor-media {
+      padding: 60px 0 4px;
+
+      img,
+      video {
+        border-radius: 0;
+      }
+    }
+  }
+}
+
+
+/* --- Visor: zoom, giro y mejora de foto --- */
+.visor-archivo {
+  .visor-media.es-foto {
+    touch-action: none;       // el zoom y el arrastre los gestiona el visor
+    overflow: hidden;
+    min-width: 0;
+    position: relative;
+
+    // La foto se ajusta siempre al espacio disponible (sin salirse de la pantalla)
+    img {
+      width: 100%;
+      height: 100%;
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+    }
+    cursor: zoom-in;
+    user-select: none;
+    -webkit-user-select: none;
+
+    img {
+      transform-origin: center center;
+      transition: transform 0.18s ease-out, filter 0.15s ease;
+      will-change: transform;
+      -webkit-user-drag: none;
+    }
+
+    &.arrastrable { cursor: grab; }
+    &.arrastrando { cursor: grabbing; }
+    &.arrastrando img { transition: none; }
+  }
+
+  .visor-herramientas {
+    flex: 0 0 auto;
+    width: min(560px, 100%);
+    padding: 6px 12px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .barra-herramientas {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+    backdrop-filter: blur(10px);
+  }
+
+  .herr-btn {
+    min-width: 42px;
+    height: 42px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    background: transparent;
+    color: #ffffff;
+    font-size: 1rem;
+    cursor: pointer;
+    transition: background 0.15s ease;
+
+    &:hover:not(:disabled) { background: rgba(255, 255, 255, 0.22); }
+    &:disabled { opacity: 0.35; cursor: default; }
+    &.activo { background: rgba(56, 189, 248, 0.35); }
+
+    &.herr-texto span { font-size: 0.82rem; font-weight: 700; }
+  }
+
+  .herr-zoom {
+    min-width: 48px;
+    text-align: center;
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: #e2e8f0;
+  }
+
+  .herr-sep {
+    width: 1px;
+    height: 22px;
+    background: rgba(255, 255, 255, 0.25);
+  }
+
+  .panel-mejora {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 16px;
+    border-radius: 18px;
+    background: rgba(15, 23, 42, 0.9);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+
+    label {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 0.82rem;
+      color: #e2e8f0;
+
+      span { display: flex; justify-content: space-between; }
+      input[type='range'] { width: 100%; accent-color: #38bdf8; height: 28px; }
+    }
+
+    .panel-mejora-acciones { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    .chip-mejora {
+      padding: 8px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: rgba(255, 255, 255, 0.1);
+      color: #ffffff;
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+
+      &:disabled { opacity: 0.4; cursor: default; }
+      &:hover:not(:disabled) { background: rgba(255, 255, 255, 0.22); }
+    }
+
+    .aviso-mejora { margin: 0; font-size: 0.72rem; color: #94a3b8; }
+  }
+
+  @media (max-width: 640px) {
+    .visor-herramientas { padding: 4px 8px 0; }
+    .barra-herramientas { gap: 2px; padding: 4px 6px; }
+    .herr-btn { min-width: 40px; height: 44px; padding: 0 8px; }
+  }
+}
+
+@media (max-width: 640px) {
+  .visor-archivo .panel-mejora {
+    gap: 4px;
+    padding: 8px 12px;
+
+    label input[type='range'] { height: 22px; }
+    .aviso-mejora { display: none; }
+  }
+}
+
+
+/* --- Panel de mejora: flota sobre la foto (no la encoge) y se puede ocultar --- */
+.visor-archivo {
+  .visor-herramientas {
+    position: relative;
+  }
+
+  .panel-mejora {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: calc(100% + 6px);
+    z-index: 4;
+    max-height: 60vh;
+    overflow-y: auto;
+    background: rgba(15, 23, 42, 0.62);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+
+  .panel-mejora-cabecera {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: #f8fafc;
+    font-size: 0.9rem;
+  }
+
+  .panel-mejora-cerrar {
+    width: 36px;
+    height: 36px;
+    border: none;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+    cursor: pointer;
+
+    &:hover { background: rgba(255, 255, 255, 0.3); }
+  }
+
+  .panel-guardar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .chip-guardar {
+    flex: 1 1 auto;
+    padding: 10px 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    background: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+    font-size: 0.84rem;
+    font-weight: 700;
+    cursor: pointer;
+
+    &.principal {
+      background: #0ea5e9;
+      border-color: #0ea5e9;
+    }
+
+    &:disabled { opacity: 0.55; cursor: default; }
+    &:hover:not(:disabled) { filter: brightness(1.15); }
+  }
+
+  .panel-confirmar p {
+    margin: 0 0 8px;
+    font-size: 0.82rem;
+    color: #e2e8f0;
+  }
+
+  .aviso-visor {
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 8px);
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: calc(100% - 24px);
+    z-index: 5;
+    padding: 10px 16px;
+    border-radius: 14px;
+    background: rgba(5, 150, 105, 0.95);
+    color: #ffffff;
+    font-size: 0.86rem;
+    font-weight: 600;
+    text-align: center;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+
+    &.error { background: rgba(185, 28, 28, 0.95); }
+  }
+
+  .herr-btn .punto-cambios {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #f59e0b;
+  }
+}
+
+@media (max-width: 640px) {
+  .visor-archivo .panel-mejora {
+    max-height: 55vh;
+    background: rgba(15, 23, 42, 0.55);
+  }
+}

@@ -4,7 +4,7 @@
       <p class="page-kicker">Travel Memory App</p>
       <h1 class="page-title">Tus viajes, de idea a recuerdo.</h1>
       <p class="page-subtitle">
-        Planifica escapadas con IA, importa rutas desde el movil y organiza cada actividad, foto y archivo en una experiencia cuidada.
+        Planifica escapadas con IA, importa tus rutas desde el móvil y guarda cada foto, vídeo y audio en el viaje al que pertenece.
       </p>
 
       <div class="hero-actions">
@@ -14,7 +14,7 @@
         </a>
         <button class="app-button success" (click)="importarDesdeMovil()" title="Importar tracking desde AudioPhotoApp">
           <i class="fa-solid fa-arrow-up-from-bracket"></i>
-          Importar desde movil
+          Importar desde el móvil
         </button>
       </div>
     </div>
@@ -34,7 +34,7 @@
       <div class="panel-stats">
         <div>
           <strong>3</strong>
-          <span>areas clave</span>
+          <span>áreas clave</span>
         </div>
         <div>
           <strong>IA</strong>
@@ -52,29 +52,29 @@
     <a routerLink="/viajes-futuros" class="quick-card">
       <i class="fa-solid fa-calendar-days"></i>
       <span>
-        <strong>Viajes futuros</strong>
-        <small>Consulta planes guardados, fechas y estado.</small>
+        <strong>Mis planes</strong>
+        <small>Viajes que aún no has hecho: fechas y actividades.</small>
       </span>
     </a>
     <a routerLink="/viajes-previstos" class="quick-card">
       <i class="fa-solid fa-images"></i>
       <span>
-        <strong>Recuerdos</strong>
-        <small>Explora viajes importados, itinerarios y albumes.</small>
+        <strong>Mis viajes</strong>
+        <small>Viajes realizados: días, fotos, mapas y álbumes.</small>
       </span>
     </a>
     <a routerLink="/formulario-archivos-actividades-itinerario" class="quick-card">
       <i class="fa-solid fa-folder-open"></i>
       <span>
-        <strong>Seleccionar archivos</strong>
-        <small>Anade material asociado a actividades.</small>
+        <strong>Añadir archivos</strong>
+        <small>Sube fotos, vídeos o audios a una actividad.</small>
       </span>
     </a>
     <a routerLink="/configuracion" class="quick-card">
       <i class="fa-solid fa-sliders"></i>
       <span>
         <strong>Ajustes</strong>
-        <small>Gestiona catalogos y mantenimiento.</small>
+        <small>Categorías, archivos sin clasificar y mantenimiento.</small>
       </span>
     </a>
   </div>
@@ -84,8 +84,8 @@
   <div class="modal-import" (click)="$event.stopPropagation()">
     <div class="modal-header">
       <div>
-        <p class="page-kicker">Importacion</p>
-        <h2>Preparar viaje importado</h2>
+        <p class="page-kicker">Importar desde el móvil</p>
+        <h2>Revisar antes de importar</h2>
       </div>
       <button class="btn-close" (click)="cancelarImportacion()" [disabled]="importando" aria-label="Cerrar">
         <i class="fa-solid fa-xmark"></i>
@@ -95,7 +95,7 @@
     <div class="modal-body">
       <div *ngIf="!importando">
         <div class="tracking-info app-card" *ngIf="manifestData">
-          <h3>Tracking detectado</h3>
+          <h3>Ruta encontrada</h3>
           <div class="info-grid">
             <div class="info-item">
               <strong>Nombre</strong>
@@ -110,7 +110,7 @@
               <span>{{ manifestData.estadisticas.distancia_km }} km</span>
             </div>
             <div class="info-item">
-              <strong>Duracion</strong>
+              <strong>Duración</strong>
               <span>{{ manifestData.estadisticas.duracion_formateada }}</span>
             </div>
             <div class="info-item">
@@ -118,7 +118,7 @@
               <span>{{ manifestData.estadisticas.num_fotos }}</span>
             </div>
             <div class="info-item">
-              <strong>Videos</strong>
+              <strong>Vídeos</strong>
               <span>{{ manifestData.estadisticas.num_videos }}</span>
             </div>
             <div class="info-item">
@@ -252,7 +252,7 @@
 
           <div class="form-group">
             <label for="destino">Destino del viaje</label>
-            <input type="text" id="destino" [(ngModel)]="destinoViaje" placeholder="Ej: Malaga, Espana" class="form-input" required>
+            <input type="text" id="destino" [(ngModel)]="destinoViaje" placeholder="Ej: Málaga, España" class="form-input" required>
           </div>
 
           <div class="form-group">

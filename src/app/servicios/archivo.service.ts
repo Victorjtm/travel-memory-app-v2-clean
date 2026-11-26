@@ -57,6 +57,16 @@ export class ArchivoService extends BaseHttpService {
     return this.put<{ updated: number }>(`${this.apiUrl}/${id}`, archivo);
   }
 
+  // Sustituir la foto por su versión mejorada (el servidor conserva el original)
+  reemplazarImagen(id: number, formData: FormData): Observable<{ ok: boolean; rutaArchivo: string; metadatos: string }> {
+    return this.postFormData(`${this.apiUrl}/${id}/reemplazar-imagen`, formData);
+  }
+
+  // Volver a la foto original guardada antes de reemplazarla
+  restaurarOriginal(id: number): Observable<{ ok: boolean; rutaArchivo: string; metadatos: string }> {
+    return this.post(`${this.apiUrl}/${id}/restaurar-original`, {});
+  }
+
   // Actualizar metadatos y archivo físico (usando putFormData del servicio base)
   actualizarArchivoConArchivo(id: number, formData: FormData): Observable<{ updated: number }> {
     return this.putFormData<{ updated: number }>(`${this.apiUrl}/${id}/archivo`, formData);

@@ -1,7 +1,6 @@
 import { Routes } from '@angular/router';
 import { InicioComponent } from './paginas/inicio/inicio.component';
 import { ViajesComponent } from './paginas/viajes/viajes.component';
-import { RecuerdosComponent } from './paginas/recuerdos/recuerdos.component';
 import { ViajesPrevistosComponent } from './paginas/viajes-previstos/viajes-previstos.component';
 import { PlanificarViajeComponent } from './paginas/planificar-viaje/planificar-viaje.component';
 import { FormularioViajePrevistoComponent } from './paginas/viajes-previstos/formulario-viaje-previsto/formulario-viaje-previsto.component';
@@ -42,8 +41,8 @@ export const routes: Routes = [
   // 🆕 NUEVO: Detalle de viaje futuro individual
   { path: 'viaje-futuro/:id', component: ViajeFuturoDetalleComponent },
 
-  // Recuerdos (viajes realizados)
-  { path: 'recuerdos', component: RecuerdosComponent },
+  // Pantalla antigua retirada: se redirige a la biblioteca de viajes
+  { path: 'recuerdos', redirectTo: 'viajes-previstos', pathMatch: 'full' },
 
   // 🩺 MÓDULO DE SALUD Y RENDIMIENTO FÍSICO (XIAOMI & BÁSCULA)
   {
