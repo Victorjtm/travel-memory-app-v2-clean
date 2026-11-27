@@ -89,4 +89,15 @@ export class ArchivoActividadCardComponent {
   tieneArchivosAsociados(): boolean {
     return !!this.archivo.archivosAsociados?.length;
   }
+
+  /** Lo que se muestra como titulo: la frase de la foto o, si no tiene, tipo y hora (nunca el nombre del archivo). */
+  get tituloLegible(): string {
+    const frase = (this.archivo?.descripcion || '').trim();
+    if (frase) return frase;
+    const nombres: Record<string, string> = { foto: 'Foto', imagen: 'Foto', video: 'Vídeo', audio: 'Nota de voz', texto: 'Texto' };
+    const tipo = nombres[this.archivo?.tipo as string] || 'Archivo';
+    const hora = this.archivo?.horaCaptura && this.archivo.horaCaptura !== '00:00:00'
+      ? this.archivo.horaCaptura.substring(0, 5) : '';
+    return hora ? `${tipo} · ${hora}` : tipo;
+  }
 }

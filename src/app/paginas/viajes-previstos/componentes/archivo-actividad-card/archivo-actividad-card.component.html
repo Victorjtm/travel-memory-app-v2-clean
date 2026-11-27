@@ -35,7 +35,7 @@
   <!-- ════════════════════════════════════════════════════════════════════════ -->
   <div class="info-section" *ngIf="!modoGaleria">
     <div class="info-header-row">
-      <h3 class="archivo-nombre" (click)="onPreview()" title="Clic para vista previa">{{ archivo.nombreArchivo }}</h3>
+      <h3 class="archivo-nombre" (click)="onPreview()" [title]="archivo.nombreArchivo">{{ tituloLegible }}</h3>
       <span class="badge-en-video" *ngIf="estaSeleccionadoVideo()">
         <i class="fa-solid fa-film"></i> Seleccionado para vídeo
       </span>
@@ -74,8 +74,8 @@
   <!-- MODO GALERÍA: Información estilo tarjeta Airbnb                          -->
   <!-- ════════════════════════════════════════════════════════════════════════ -->
   <div class="gallery-info" *ngIf="modoGaleria">
-    <h4 class="gallery-nombre" (click)="onPreview()" title="Clic para vista previa">
-      {{ archivo.nombreArchivo }}
+    <h4 class="gallery-nombre" (click)="onPreview()" [title]="archivo.nombreArchivo">
+      {{ tituloLegible }}
     </h4>
 
     <div class="gallery-destino" *ngIf="direccionDisplay && direccionDisplay !== 'No disponible'">

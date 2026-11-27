@@ -400,3 +400,14 @@ textarea:focus {
   color: rgba(255, 255, 255, 0.9) !important;
 }
 
+
+/* El album ocupa toda la pantalla en movil: se oculta el menu inferior de la app */
+@media (max-width: 840px), (hover: none) {
+  body.album-inmersivo app-cabecera {
+    display: none;
+  }
+
+  body.album-inmersivo .app-main {
+    padding-bottom: 16px;
+  }
+}

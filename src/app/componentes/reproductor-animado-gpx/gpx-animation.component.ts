@@ -1685,6 +1685,20 @@ export class GpxAnimationComponent implements OnInit, OnChanges, AfterViewInit, 
     }
   }
 
+  /** Pausa pedida desde fuera (botón del álbum): se respeta aunque haya un encuadre o una parada en curso. */
+  private pausaExterna = false;
+
+  fijarPausaExterna(pausar: boolean): void {
+    this.pausaExterna = pausar;
+    if (pausar) {
+      if (this.isPlaying) this.togglePlay();
+    } else if (!this.isPlaying && !this.isFramingSegment && this.points?.length &&
+               this.currentIndex < this.points.length - 1) {
+      this.togglePlay();
+    }
+    this.cdr.detectChanges();
+  }
+
   togglePlay() {
     if (this.isFramingSegment) return; // Prevenir interrupciones durante el encuadre
 
@@ -1913,7 +1927,11 @@ export class GpxAnimationComponent implements OnInit, OnChanges, AfterViewInit, 
           this.speed = calculatedSpeed;
         }
 
-        // Reanudar viaje
+        // Reanudar viaje (salvo que el usuario haya pulsado pausa mientras se encuadraba)
+        if (this.pausaExterna) {
+          this.cdr.detectChanges();
+          return;
+        }
         this.isPlaying = true;
         this.lastTimestamp = performance.now();
         this.animate();
@@ -2609,7 +2627,7 @@ export class GpxAnimationComponent implements OnInit, OnChanges, AfterViewInit, 
     this.pendingEvent = null;
 
     const doResume = () => {
-      if (this.map) {
+      if (this.map && !this.pausaExterna) {
         if (this.preEventSnapshot) {
           const snap = this.preEventSnapshot;
           this.preEventSnapshot = null; // Limpiar para que la guarda funcione

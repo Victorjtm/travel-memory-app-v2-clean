@@ -17,6 +17,7 @@ export interface EscenaMultimedia {
   cargado?: boolean;
   claseMarco?: string;
   badgeOrden?: string;
+  momento?: { hora: string; fecha: string; linea: string; progreso: number | null; hito: string };
   esIntro3D?: boolean;
   esOutro3D?: boolean;
   esMapaAnimado?: boolean;

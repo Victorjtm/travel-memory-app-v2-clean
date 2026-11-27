@@ -740,7 +740,7 @@ async function renderizarPliegoCartaVintage(baseBookBuf, carta = {}) {
  * Renderiza una foto en Modo Vídeo moderno (1920x1080)
  * Si no es 16:9 pura, aplica fondo ambiental desenfocado de la propia imagen + subtítulo inferior cinematográfico
  */
-async function renderizarFotoModoVideo(imagePath, esc = {}) {
+async function renderizarFotoModoVideo(imagePath, esc = {}, opciones = {}) {
   const bg = await sharp(imagePath)
     .resize(1920, 1080, { fit: 'cover' })
     .blur(25)
@@ -754,12 +754,32 @@ async function renderizarFotoModoVideo(imagePath, esc = {}) {
   const fgX = Math.round((1920 - fg.info.width) / 2);
   const fgY = Math.round((960 - fg.info.height) / 2) + 15;
 
-  const tit = escapeXml(esc.titulo && esc.titulo.toLowerCase() !== 'itinerario' ? esc.titulo : '');
-  const fechaHora = escapeXml(`${esc.fecha || ''}${esc.hora ? ' · ' + esc.hora + ' h' : ''}`);
-  const desc = escapeXml(esc.descripcion && esc.descripcion.toLowerCase() !== 'itinerario' && esc.descripcion.length < 65 ? esc.descripcion : '');
+  // Nunca se muestra el nombre del archivo: frase (si la hay) + hora, punto del camino y progreso
+  const esNombreArchivo = (t) => /\.(jpe?g|png|heic|webp|gif|mp4|mov|webm|m4a|mp3|aac|wav|ogg)\s*$/i.test(t || '');
+  const limpio = (t) => (t && !esNombreArchivo(t) && t.toLowerCase() !== 'itinerario') ? t.trim() : '';
+  const frase = limpio(esc.descripcion) || limpio(esc.titulo);
+  const momento = esc.momento || null;
+  const lineaDatos = momento
+    ? [momento.fecha, momento.linea].filter(Boolean).join(' · ')
+    : `${esc.fecha || ''}${esc.hora ? ' · ' + esc.hora + ' h' : ''}`;
+  const hito = momento && momento.hito ? momento.hito.toUpperCase() : '';
+  const progreso = momento && typeof momento.progreso === 'number' ? Math.max(0, Math.min(1, momento.progreso)) : null;
 
   let textoSvg = '';
-  if (tit || fechaHora || desc) {
+  if (frase || lineaDatos || hito) {
+    const fuente = 'Segoe UI, Roboto, Helvetica, Arial, sans-serif';
+    const lineasFrase = frase ? partirTextoEnLineas(frase, 78).slice(0, 2) : [];
+    if (frase && partirTextoEnLineas(frase, 78).length > 2) lineasFrase[1] += '…';
+
+    const baseDatos = progreso !== null ? 1022 : 1046;
+    let y = baseDatos - 46 - (lineasFrase.length - 1) * 46;
+    const partesFrase = lineasFrase.map((l) => {
+      const t = `<text x="100" y="${y}" fill="#ffffff" font-family="${fuente}" font-size="36" font-weight="600">${escapeXml(l)}</text>`;
+      y += 46;
+      return t;
+    }).join('');
+    const yHito = baseDatos - 46 - lineasFrase.length * 46 + (lineasFrase.length ? 0 : 8);
+
     textoSvg = `
       <defs>
         <linearGradient id="grad" x1="0%" y1="0%" x2="0%" y2="100%">
@@ -768,14 +788,27 @@ async function renderizarFotoModoVideo(imagePath, esc = {}) {
           <stop offset="100%" stop-color="rgba(0,0,0,0.92)"/>
         </linearGradient>
       </defs>
-      <rect x="0" y="850" width="1920" height="230" fill="url(#grad)"/>
-      ${tit ? `<text x="100" y="930" fill="#ffffff" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="36" font-weight="bold">${tit}</text>` : ''}
-      ${fechaHora ? `<text x="100" y="${tit ? 970 : 940}" fill="#facc15" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="600">${fechaHora}</text>` : ''}
-      ${desc ? `<text x="100" y="${tit ? 1005 : 980}" fill="#e2d8ce" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="20">${desc}</text>` : ''}
+      <rect x="0" y="820" width="1920" height="260" fill="url(#grad)"/>
+      ${hito ? `<text x="100" y="${yHito}" fill="#facc15" font-family="${fuente}" font-size="24" font-weight="800" letter-spacing="3">✦ ${escapeXml(hito)}</text>` : ''}
+      ${partesFrase}
+      ${lineaDatos ? `<text x="100" y="${baseDatos}" fill="#f1e6cc" font-family="${fuente}" font-size="28" font-weight="500">${escapeXml(lineaDatos)}</text>` : ''}
+      ${progreso !== null ? `
+        <rect x="100" y="1046" width="1720" height="6" rx="3" fill="rgba(255,255,255,0.28)"/>
+        <rect x="100" y="1046" width="${Math.round(1720 * progreso)}" height="6" rx="3" fill="#facc15"/>
+        <circle cx="${100 + Math.round(1720 * progreso)}" cy="1049" r="11" fill="#facc15" stroke="#ffffff" stroke-width="3"/>
+      ` : ''}
     `;
   }
 
   const lowerThird = Buffer.from(`<svg width="1920" height="1080" xmlns="http://www.w3.org/2000/svg">${textoSvg}</svg>`);
+
+  // Para el zoom, el texto va en una capa aparte: así la foto se mueve y los datos quedan quietos
+  if (opciones.separarTexto) {
+    return {
+      base: await sharp(bg).composite([{ input: fg.data, top: fgY, left: fgX }]).jpeg({ quality: 92 }).toBuffer(),
+      texto: await sharp(lowerThird).png().toBuffer()
+    };
+  }
 
   return await sharp(bg)
     .composite([
@@ -784,6 +817,18 @@ async function renderizarFotoModoVideo(imagePath, esc = {}) {
     ])
     .jpeg({ quality: 90 })
     .toBuffer();
+}
+
+/**
+ * Filtro de acercamiento suave y sin temblor.
+ * zoompan redondea la posición a píxeles enteros; si trabaja sobre la imagen a su tamaño final la foto
+ * "tiembla". Ampliándola primero 3 veces, ese redondeo queda por debajo de lo visible.
+ * El acercamiento es corto (4 %) y repartido de forma uniforme durante toda la escena.
+ */
+function filtroZoomSuave(frames) {
+  return `[0:v]scale=5760:3240:flags=bicubic,format=yuv444p,` +
+    `zoompan=z='1+0.04*on/${frames}':d=${frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1920x1080:fps=30[z];` +
+    `[z][1:v]overlay=0:0,format=yuv420p[v]`;
 }
 
 // =========================================================================
@@ -1237,10 +1282,17 @@ async function generarPeliculaViaje(viajeId, secuencia, configuracion = {}, info
           const dur = esc.duracion || 3.5;
           const aplicarZoom = configuracion.zoomAutomatico !== false;
           let imgFrameBuf = null;
+          let textoFrameBuf = null;
 
           if (sharp) {
             try {
-              imgFrameBuf = await renderizarFotoModoVideo(localMedia, esc);
+              if (aplicarZoom) {
+                const capas = await renderizarFotoModoVideo(localMedia, esc, { separarTexto: true });
+                imgFrameBuf = capas.base;
+                textoFrameBuf = capas.texto;
+              } else {
+                imgFrameBuf = await renderizarFotoModoVideo(localMedia, esc);
+              }
             } catch (e) {
               console.warn('Fallback imagen sharp:', e.message);
             }
@@ -1252,12 +1304,16 @@ async function generarPeliculaViaje(viajeId, secuencia, configuracion = {}, info
 
             if (aplicarZoom) {
               const frames = Math.round(dur * 30);
-              const vf = `zoompan=z='min(zoom+0.0008,1.10)':d=${frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1920x1080:fps=30`;
+              const textoPath = path.join(tmpDir, `modern_text_${globalIdx}.png`);
+              fs.writeFileSync(textoPath, textoFrameBuf);
               await runFFmpeg([
                 '-y',
                 '-i', frameImgPath,
+                '-i', textoPath,
                 '-f', 'lavfi', '-t', String(dur), '-i', 'anullsrc=r=44100:cl=stereo',
-                '-vf', vf,
+                '-filter_complex', filtroZoomSuave(frames),
+                '-map', '[v]',
+                '-map', '2:a',
                 '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
                 '-c:a', 'aac', '-ar', '44100', '-ac', '2',
                 '-t', String(dur),

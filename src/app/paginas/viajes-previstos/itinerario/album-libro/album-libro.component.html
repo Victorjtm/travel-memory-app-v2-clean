@@ -33,7 +33,7 @@
       <span [style.width.%]="progresoAlbum"></span>
     </div>
 
-    <div class="album-toolbar-actions">
+    <div class="album-toolbar-actions" *ngIf="estado !== 'portada'">
       <!-- 1. Play / Pausa Modo Normal (No guiado) -->
       <button class="toolbar-icon toolbar-action-btn primary" [class.active]="modoRecuerdoActivo && !modoGuiadoActivo"
         (click)="toggleModoRecuerdo($event)"
@@ -177,6 +177,14 @@
       <button class="toolbar-icon toolbar-action-btn" (click)="mostrarDialogoVideo()" title="Crear vídeo"
         [disabled]="generandoVideo">
         <i class="fas fa-video" aria-hidden="true"></i>
+      </button>
+    </div>
+
+    <!-- En la portada: un unico boton claro para personalizar -->
+    <div class="album-toolbar-actions" *ngIf="estado === 'portada'">
+      <button type="button" class="toolbar-ajustes-btn" (click)="abrirAjustesPortada($event)" aria-haspopup="dialog">
+        <i class="fas fa-sliders" aria-hidden="true"></i>
+        <span>Personalizar</span>
       </button>
     </div>
   </header>
@@ -359,40 +367,34 @@
           </div>
         </div>
 
-        <!-- Acciones Principales: Modo Guiado y Abrir Libro -->
-        <div class="acciones-portada-vintage">
-          <button class="btn-vivir-recuerdo-oro" type="button" (click)="iniciarGenerarRecorridoAnimado($event)"
-            title="Generar recorrido y abrir el álbum con animación">
+        <!-- Accion principal + opciones -->
+        <div class="acciones-portada-vintage acciones-portada-simple">
+          <button class="btn-vivir-recuerdo-oro btn-abrir-album-principal" type="button" (click)="iniciarGenerarRecorridoAnimado($event)"
+            title="Abrir el album y ver el recorrido">
             <span class="play-ring" aria-hidden="true"></span>
-            <i class="fas fa-route"></i>
-            <span>Generar Recorrido</span>
+            <i class="fas fa-book-open" aria-hidden="true"></i>
+            <span>Abrir el álbum</span>
           </button>
 
-          <button class="btn-grabar-pantalla-portada" type="button" (click)="iniciarGrabacionRecorridoEnDirecto()"
-            title="Grabar el recorrido exactamente como se ve en pantalla a 60 FPS con sonido y animaciones">
-            <i class="fas fa-record-vinyl"></i>
-            <span>Grabar Recorrido</span>
-          </button>
-
-          <button class="btn-abrir-libro-vintage" type="button" (click)="iniciarGenerarRecorridoAnimado($event)">
-            <i class="fas fa-book-open"></i>
-            <span>Abrir Diario</span>
-          </button>
-        </div>
-
-        <!-- Selector Conmutable de Intro: Cinemática MP4 vs 3D Dinámica -->
-        <div class="portada-intro-selector-wrapper" (click)="$event.stopPropagation()">
-          <span class="intro-selector-label"><i class="fas fa-film"></i> Intro:</span>
-          <div class="intro-segmented-control">
-            <button type="button" class="btn-intro-seg" [class.active]="tipoIntro === 'video-mp4'"
-              (click)="toggleTipoIntro('video-mp4', $event)" title="Intro Cinemática MP4 (Estantería de recuerdos, mesa con velas y apertura de páginas)">
-              <i class="fas fa-clapperboard"></i> Cinemática MP4
+          <div class="acciones-secundarias-portada" (click)="$event.stopPropagation()">
+            <button type="button" class="btn-portada-secundario" (click)="abrirAjustesPortada($event)">
+              <i class="fas fa-sliders" aria-hidden="true"></i> Personalizar
             </button>
-            <button type="button" class="btn-intro-seg" [class.active]="tipoIntro === '3d-interactiva'"
-              (click)="toggleTipoIntro('3d-interactiva', $event)" title="Intro 3D Dinámica (Libro flotante y fotografías interactivas en Three.js)">
-              <i class="fas fa-cubes"></i> 3D Dinámica
+            <button type="button" class="btn-portada-secundario" (click)="abrirSinIntroduccion($event)">
+              <i class="fas fa-hand-pointer" aria-hidden="true"></i> Pasar las páginas yo
+            </button>
+            <button type="button" class="btn-portada-secundario" (click)="iniciarGrabacionRecorridoEnDirecto(); $event.stopPropagation()"
+              title="Grabar el recorrido tal como se ve en pantalla">
+              <i class="fas fa-record-vinyl" aria-hidden="true"></i> Grabar recorrido
             </button>
           </div>
+
+          <!-- Resumen de como se va a ver (pulsa para cambiarlo) -->
+          <button type="button" class="resumen-ajustes-portada" (click)="abrirAjustesPortada($event)"
+            aria-label="Cambiar cómo se verá el álbum">
+            <span class="chip-resumen" *ngFor="let t of resumenAjustes">{{ t }}</span>
+            <span class="chip-resumen cambiar"><i class="fas fa-pen" aria-hidden="true"></i> Cambiar</span>
+          </button>
         </div>
 
       </div>
@@ -476,6 +478,153 @@
         Abrir sin modo cine
       </button>
 
+      <button class="btn-abrir-simple" type="button" (click)="abrirAjustesPortada($event)">
+        <i class="fas fa-sliders" aria-hidden="true"></i> Personalizar
+      </button>
+
+    </div>
+  </div>
+
+
+  <!-- ============================================================ -->
+  <!-- HOJA DE AJUSTES DE LA PORTADA: como quieres ver el album      -->
+  <!-- ============================================================ -->
+  <div class="ajustes-hoja-fondo" *ngIf="mostrarAjustesPortada" (click)="cerrarAjustesPortada()"
+    role="dialog" aria-modal="true" aria-labelledby="ajustes-titulo">
+    <div class="ajustes-hoja" (click)="$event.stopPropagation()">
+      <div class="ajustes-cabecera">
+        <div>
+          <h2 id="ajustes-titulo">Cómo quieres ver tu álbum</h2>
+          <p>Los cambios se guardan solos para la próxima vez.</p>
+        </div>
+        <button type="button" class="ajustes-cerrar" (click)="cerrarAjustesPortada()" aria-label="Cerrar ajustes">
+          <i class="fas fa-times" aria-hidden="true"></i>
+        </button>
+      </div>
+
+      <div class="ajustes-cuerpo">
+        <!-- Estilo -->
+        <section class="ajustes-grupo">
+          <h3><i class="fas fa-book" aria-hidden="true"></i> Aspecto</h3>
+          <div class="ajuste-fila">
+            <div class="ajuste-texto"><strong>Estilo del álbum</strong><span>Libro de cuero en 3D o diseño clásico</span></div>
+            <div class="ajuste-segmentado" role="group" aria-label="Estilo del álbum">
+              <button type="button" [class.activo]="modoAlbumVintage" (click)="!modoAlbumVintage && toggleModoAlbumVintage($event)">Libro 3D</button>
+              <button type="button" [class.activo]="!modoAlbumVintage" (click)="modoAlbumVintage && toggleModoAlbumVintage($event)">Clásico</button>
+            </div>
+          </div>
+          <div class="ajuste-fila">
+            <div class="ajuste-texto"><strong>Introducción</strong><span>Lo primero que verás al abrirlo</span></div>
+            <div class="ajuste-segmentado" role="group" aria-label="Introducción">
+              <button type="button" [class.activo]="tipoIntro === 'video-mp4'" (click)="toggleTipoIntro('video-mp4', $event)">Película</button>
+              <button type="button" [class.activo]="tipoIntro === '3d-interactiva'" (click)="toggleTipoIntro('3d-interactiva', $event)">3D</button>
+            </div>
+          </div>
+          <div class="ajuste-fila">
+            <div class="ajuste-texto"><strong>Pantalla completa</strong><span>Ver la reproducción sin bordes</span></div>
+            <button type="button" class="ajuste-interruptor" role="switch" [attr.aria-checked]="reproducirEnFullscreen"
+              [class.activo]="reproducirEnFullscreen" (click)="toggleReproducirEnFullscreen($event)"><span></span></button>
+          </div>
+        </section>
+
+        <!-- Mapas -->
+        <section class="ajustes-grupo">
+          <h3><i class="fas fa-map-location-dot" aria-hidden="true"></i> Mapas del recorrido</h3>
+          <div class="ajuste-fila">
+            <div class="ajuste-texto"><strong>Mostrar mapas</strong><span>Páginas con el camino que hiciste</span></div>
+            <button type="button" class="ajuste-interruptor" role="switch" [attr.aria-checked]="incluirAnimacionesMapa"
+              [class.activo]="incluirAnimacionesMapa" (click)="toggleAnimacionesMapa()"><span></span></button>
+          </div>
+          <ng-container *ngIf="incluirAnimacionesMapa">
+            <div class="ajuste-fila">
+              <div class="ajuste-texto"><strong>Cómo se ven</strong><span>Una imagen fija o el camino animado</span></div>
+              <div class="ajuste-segmentado" role="group" aria-label="Tipo de mapa">
+                <button type="button" [class.activo]="modoRutaImagen" (click)="toggleModoRutaImagen(true, $event)">Imagen</button>
+                <button type="button" [class.activo]="!modoRutaImagen" (click)="toggleModoRutaImagen(false, $event)">Animado</button>
+              </div>
+            </div>
+            <div class="ajuste-fila">
+              <div class="ajuste-texto"><strong>Tramos a partir de</strong><span>Los más cortos no tendrán mapa</span></div>
+              <select class="ajuste-select" [ngModel]="modoDistanciaPersonalizada ? 'custom' : distanciaMinimaAnimacionKm"
+                (ngModelChange)="onCambioSelectDistancia($event)" aria-label="Distancia mínima del tramo">
+                <option [ngValue]="0.05">50 m</option>
+                <option [ngValue]="0.1">100 m</option>
+                <option [ngValue]="0.2">200 m</option>
+                <option [ngValue]="0.3">300 m</option>
+                <option [ngValue]="0.5">500 m</option>
+                <option [ngValue]="1">1 km</option>
+                <option [ngValue]="2">2 km</option>
+                <option [ngValue]="5">5 km</option>
+                <option [ngValue]="10">10 km</option>
+              </select>
+            </div>
+            <div class="ajuste-fila">
+              <div class="ajuste-texto"><strong>Guardar animaciones como vídeo</strong><span>Se preparan una vez y luego se ven al instante, sin dibujarse en el momento</span></div>
+              <div class="ajuste-acciones">
+                <button type="button" class="ajuste-accion" (click)="cerrarAjustesPortada(); iniciarGeneracionLoteVideos()"
+                  [disabled]="generandoLoteVideos || limpiandoVideosAnimacion || isLoading">
+                  <i class="fas fa-film" aria-hidden="true"></i> Todos
+                </button>
+                <button type="button" class="ajuste-accion secundaria" (click)="cerrarAjustesPortada(); confirmarLimpiarVideosAnimacion()"
+                  [disabled]="generandoLoteVideos || limpiandoVideosAnimacion || isLoading" aria-label="Borrar los vídeos guardados"
+                  title="Borrar los vídeos guardados">
+                  <i class="fas fa-trash" aria-hidden="true"></i>
+                </button>
+              </div>
+            </div>
+          </ng-container>
+        </section>
+
+        <!-- Sonido -->
+        <section class="ajustes-grupo">
+          <h3><i class="fas fa-volume-high" aria-hidden="true"></i> Sonido y vídeos</h3>
+          <div class="ajuste-fila" *ngIf="audioDisponible || audioViaje">
+            <div class="ajuste-texto"><strong>Música de fondo</strong><span>La música de este viaje</span></div>
+            <button type="button" class="ajuste-interruptor" role="switch" [attr.aria-checked]="musicaActivada"
+              [class.activo]="musicaActivada" (click)="toggleAudioViaje($event)"><span></span></button>
+          </div>
+          <div class="ajuste-fila">
+            <div class="ajuste-texto"><strong>Sonido de los vídeos</strong><span>Oír el audio original de tus vídeos</span></div>
+            <button type="button" class="ajuste-interruptor" role="switch" [attr.aria-checked]="!videoMuted"
+              [class.activo]="!videoMuted" (click)="toggleMuteVideos($event)"><span></span></button>
+          </div>
+          <div class="ajuste-fila">
+            <div class="ajuste-texto"><strong>Vídeos y audios completos</strong><span>Si no, se muestra solo un fragmento</span></div>
+            <button type="button" class="ajuste-interruptor" role="switch" [attr.aria-checked]="reproducirVideosCompletos"
+              [class.activo]="reproducirVideosCompletos" (click)="toggleVideosCompletos($event)"><span></span></button>
+          </div>
+        </section>
+
+        <!-- Extras -->
+        <section class="ajustes-grupo">
+          <h3><i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i> Extras</h3>
+          <div class="ajuste-fila">
+            <div class="ajuste-texto"><strong>Acercar las fotos</strong><span>Zoom suave mientras se reproducen</span></div>
+            <button type="button" class="ajuste-interruptor" role="switch" [attr.aria-checked]="modoZoomCinematico"
+              [class.activo]="modoZoomCinematico" (click)="toggleModoZoomCinematico($event)"><span></span></button>
+          </div>
+          <div class="ajuste-fila">
+            <div class="ajuste-texto"><strong>Sonido al pasar página</strong><span>Un suave susurro de papel</span></div>
+            <button type="button" class="ajuste-interruptor" role="switch" [attr.aria-checked]="sonidoPaginas"
+              [class.activo]="sonidoPaginas" (click)="toggleSonidoPaginas($event)"><span></span></button>
+          </div>
+          <div class="ajuste-fila">
+            <div class="ajuste-texto"><strong>Kilómetros y hora</strong><span>Contador sobre las páginas</span></div>
+            <button type="button" class="ajuste-interruptor" role="switch" [attr.aria-checked]="mostrarTelemetriaHud"
+              [class.activo]="mostrarTelemetriaHud" (click)="toggleTelemetriaHud()"><span></span></button>
+          </div>
+          <div class="ajuste-fila">
+            <div class="ajuste-texto"><strong>Crear un vídeo</strong><span>Guarda el álbum como vídeo MP4</span></div>
+            <button type="button" class="ajuste-accion" (click)="cerrarAjustesPortada(); mostrarDialogoVideo()" [disabled]="generandoVideo">
+              <i class="fas fa-video" aria-hidden="true"></i> Crear
+            </button>
+          </div>
+        </section>
+      </div>
+
+      <div class="ajustes-pie">
+        <button type="button" class="ajustes-listo" (click)="cerrarAjustesPortada()">Listo</button>
+      </div>
     </div>
   </div>
 
@@ -2074,6 +2223,18 @@
 <video *ngIf="siguienteVideoUrl" [src]="siguienteVideoUrl" preload="auto" muted playsinline
   style="position: fixed; top: -9999px; left: -9999px; width: 1px; height: 1px; opacity: 0; pointer-events: none;"></video>
 
+<!-- Datos utiles de cada recuerdo (sustituyen al nombre del archivo) -->
+<ng-template #momentoRecuerdo let-m="m">
+  <div class="momento-recuerdo" *ngIf="m && (m.linea || m.hito)">
+    <span class="momento-hito" *ngIf="m.hito">✦ {{ m.hito }}</span>
+    <span class="momento-linea"><ng-container *ngIf="m.fecha">{{ m.fecha }} · </ng-container>{{ m.linea }}</span>
+    <span class="momento-barra" *ngIf="m.progreso !== null" aria-hidden="true">
+      <span class="momento-relleno" [style.width.%]="m.progreso * 100"></span>
+      <span class="momento-punto" [style.left.%]="m.progreso * 100"></span>
+    </span>
+  </div>
+</ng-template>
+
 <!-- ================================================================ -->
 <!-- PLANTILLA REUTILIZABLE A NIVEL RAÍZ: LIBRO VINTAGE 3D            -->
 <!-- Compartida de forma idéntica entre pantalla normal y fullscreen   -->
@@ -2084,13 +2245,16 @@
     [class.fullscreen-pagina-unica]="fullscreen && fullscreenSinglePageMode"
     [class.spread-intro-primera-pagina]="spreadActualData?.tipo === 'intro' && (!fullscreen || !fullscreenSinglePageMode)"
     [class.spread-mapa-panoramico]="spreadActualData?.tipo === 'mapa' && (!fullscreen || !fullscreenSinglePageMode)"
-    [class.animando-volteo]="hojaVolteando3D && (!fullscreen || !fullscreenSinglePageMode)">
+    [class.animando-volteo]="hojaVolteando3D && (!fullscreen || !fullscreenSinglePageMode)"
+    (touchstart)="onTouchLibroInicio($event)" (touchend)="onTouchLibroFin($event)">
 
     <!-- ======================================================== -->
     <!-- MODO FULLSCREEN: PÁGINA ÚNICA MAXIMIZADA EN PANTALLA      -->
     <!-- ======================================================== -->
     <ng-container *ngIf="fullscreen && fullscreenSinglePageMode && paginaSinglePageActual as pagSingle">
-      <div class="hoja-vintage-spread pagina-unica-maximizada-3d">
+      <div class="hoja-vintage-spread pagina-unica-maximizada-3d"
+        [class.giro-unica-adelante]="giroPaginaUnica === 'adelante'"
+        [class.giro-unica-atras]="giroPaginaUnica === 'atras'">
         <div class="textura-papel-antiguo" aria-hidden="true"></div>
 
         <div class="contenido-vintage-single">
@@ -2142,10 +2306,11 @@
             </div>
 
             <div class="pie-foto-vintage pie-single-maximizada">
-              <h4 class="titulo-pie-vintage">{{ pagSingle.titulo }}</h4>
+              <h4 class="titulo-pie-vintage" *ngIf="pagSingle.titulo">{{ pagSingle.titulo }}</h4>
               <p class="desc-pie-vintage"
                 *ngIf="pagSingle.descripcion && !esTextoDuplicado(pagSingle.titulo, pagSingle.descripcion)">{{
                 pagSingle.descripcion }}</p>
+              <ng-container *ngTemplateOutlet="momentoRecuerdo; context: { m: pagSingle.momento }"></ng-container>
             </div>
           </div>
 
@@ -2156,6 +2321,15 @@
                 pagSingle.distanciaTramoKm | number:'1.1-2' }} km</span>
             </div>
             <div class="mapa-vintage-wrapper">
+              <div class="guardar-video-tramo" *ngIf="!pagSingle.urlVideoAnimacion && pagSingle.trackGpx && pagSingle.actividadId"
+                (click)="$event.stopPropagation()">
+                <button type="button" (click)="generarVideoRutaActual(pagSingle); $event.stopPropagation()"
+                  [disabled]="generandoVideoRutaEnCurso || generandoLoteVideos"
+                  title="Crea el vídeo de este tramo y úsalo en lugar de dibujarlo cada vez">
+                  <i class="fas" [class.fa-floppy-disk]="!generandoVideoRutaEnCurso" [class.fa-spinner]="generandoVideoRutaEnCurso" [class.fa-spin]="generandoVideoRutaEnCurso"></i>
+                  <span>{{ generandoVideoRutaEnCurso ? (progresoRenderVideoRuta || 'Generando...') : 'Guardar como vídeo' }}</span>
+                </button>
+              </div>
               <!-- Modo 0: Vídeo Pre-renderizado MP4 (Opción A - 60 FPS Instantáneo) -->
               <div *ngIf="pagSingle.urlVideoAnimacion && !forzarMapaInteractivo" class="video-mapa-vintage-wrapper" (click)="$event.stopPropagation()">
                 <video id="video-mapa-single" [src]="pagSingle.urlVideoAnimacion" class="video-mapa-vintage" autoplay [muted]="true" muted playsinline preload="auto" decoding="async" (ended)="onFinAnimacionMapa()" (error)="onFinAnimacionMapa()"></video>
@@ -2255,6 +2429,15 @@
         </div>
 
         <div class="mapa-panoramico-wrapper">
+          <div class="guardar-video-tramo" *ngIf="!pagMapa.urlVideoAnimacion && pagMapa.trackGpx && pagMapa.actividadId"
+            (click)="$event.stopPropagation()">
+            <button type="button" (click)="generarVideoRutaActual(pagMapa); $event.stopPropagation()"
+              [disabled]="generandoVideoRutaEnCurso || generandoLoteVideos"
+              title="Crea el vídeo de este tramo y úsalo en lugar de dibujarlo cada vez">
+              <i class="fas" [class.fa-floppy-disk]="!generandoVideoRutaEnCurso" [class.fa-spinner]="generandoVideoRutaEnCurso" [class.fa-spin]="generandoVideoRutaEnCurso"></i>
+              <span>{{ generandoVideoRutaEnCurso ? (progresoRenderVideoRuta || 'Generando...') : 'Guardar como vídeo' }}</span>
+            </button>
+          </div>
           <!-- Modo 0: Vídeo Pre-renderizado MP4 (Opción A - 60 FPS Instantáneo) -->
           <div *ngIf="pagMapa.urlVideoAnimacion && !forzarMapaInteractivo" class="video-mapa-vintage-wrapper" (click)="$event.stopPropagation()">
             <video id="video-mapa-animado" [src]="pagMapa.urlVideoAnimacion" class="video-mapa-vintage" autoplay [muted]="true" muted playsinline preload="auto" decoding="async" (ended)="onFinAnimacionMapa()" (error)="onFinAnimacionMapa()"></video>
@@ -2416,11 +2599,12 @@
               </div>
 
               <div class="pie-foto-vintage"
-                *ngIf="pagIzq.titulo || (pagIzq.descripcion && !esTextoDuplicado(pagIzq.titulo, pagIzq.descripcion))">
-                <h4 class="titulo-pie-vintage">{{ pagIzq.titulo }}</h4>
+                *ngIf="pagIzq.titulo || pagIzq.momento || (pagIzq.descripcion && !esTextoDuplicado(pagIzq.titulo, pagIzq.descripcion))">
+                <h4 class="titulo-pie-vintage" *ngIf="pagIzq.titulo">{{ pagIzq.titulo }}</h4>
                 <p class="desc-pie-vintage"
                   *ngIf="pagIzq.descripcion && !esTextoDuplicado(pagIzq.titulo, pagIzq.descripcion)">{{
                   pagIzq.descripcion }}</p>
+                <ng-container *ngTemplateOutlet="momentoRecuerdo; context: { m: pagIzq.momento }"></ng-container>
               </div>
             </div>
 
@@ -2510,6 +2694,15 @@
                   | number:'1.1-2' }} km</span>
               </div>
               <div class="mapa-vintage-wrapper">
+                <div class="guardar-video-tramo" *ngIf="!pagDer.urlVideoAnimacion && pagDer.trackGpx && pagDer.actividadId"
+                  (click)="$event.stopPropagation()">
+                  <button type="button" (click)="generarVideoRutaActual(pagDer); $event.stopPropagation()"
+                    [disabled]="generandoVideoRutaEnCurso || generandoLoteVideos"
+                    title="Crea el vídeo de este tramo y úsalo en lugar de dibujarlo cada vez">
+                    <i class="fas" [class.fa-floppy-disk]="!generandoVideoRutaEnCurso" [class.fa-spinner]="generandoVideoRutaEnCurso" [class.fa-spin]="generandoVideoRutaEnCurso"></i>
+                    <span>{{ generandoVideoRutaEnCurso ? (progresoRenderVideoRuta || 'Generando...') : 'Guardar como vídeo' }}</span>
+                  </button>
+                </div>
                 <!-- Modo 0: Vídeo Pre-renderizado MP4 (Opción A) -->
                 <div *ngIf="pagDer.urlVideoAnimacion && !forzarMapaInteractivo" class="video-mapa-vintage-wrapper" (click)="$event.stopPropagation()">
                   <video id="video-mapa-der" [src]="pagDer.urlVideoAnimacion" class="video-mapa-vintage" autoplay [muted]="true" muted playsinline preload="auto" decoding="async" (ended)="onFinAnimacionMapa()" (error)="onFinAnimacionMapa()"></video>
@@ -2594,11 +2787,12 @@
               </div>
 
               <div class="pie-foto-vintage"
-                *ngIf="pagDer.titulo || (pagDer.descripcion && !esTextoDuplicado(pagDer.titulo, pagDer.descripcion))">
-                <h4 class="titulo-pie-vintage">{{ pagDer.titulo }}</h4>
+                *ngIf="pagDer.titulo || pagDer.momento || (pagDer.descripcion && !esTextoDuplicado(pagDer.titulo, pagDer.descripcion))">
+                <h4 class="titulo-pie-vintage" *ngIf="pagDer.titulo">{{ pagDer.titulo }}</h4>
                 <p class="desc-pie-vintage"
                   *ngIf="pagDer.descripcion && !esTextoDuplicado(pagDer.titulo, pagDer.descripcion)">{{
                   pagDer.descripcion }}</p>
+                <ng-container *ngTemplateOutlet="momentoRecuerdo; context: { m: pagDer.momento }"></ng-container>
               </div>
             </div>
 
@@ -2674,10 +2868,11 @@
                   <video *ngIf="pSal.url" [src]="pSal.url + '#t=0.5'" class="video-foto-vintage" muted></video>
                 </div>
               </div>
-              <div class="pie-foto-vintage" *ngIf="pSal.titulo && !pSal.esCartaManuscrita">
-                <h4 class="titulo-pie-vintage">{{ pSal.titulo }}</h4>
-                <p class="fecha-pie-vintage" *ngIf="pSal.fecha">{{ formatearFecha(pSal.fecha) }}</p>
-              </div>
+              <div class="pie-foto-vintage" *ngIf="!pSal.esCartaManuscrita && (pSal.titulo || pSal.descripcion || pSal.momento)">
+                <h4 class="titulo-pie-vintage" *ngIf="pSal.titulo">{{ pSal.titulo }}</h4>
+                <p class="desc-pie-vintage" *ngIf="pSal.descripcion">{{ pSal.descripcion }}</p>
+                <ng-container *ngTemplateOutlet="momentoRecuerdo; context: { m: pSal.momento }"></ng-container>
+                              </div>
             </div>
           </ng-container>
         </div>
@@ -2708,10 +2903,10 @@
                   <video *ngIf="pEnt.url" [src]="pEnt.url + '#t=0.5'" class="video-foto-vintage" muted></video>
                 </div>
               </div>
-              <div class="pie-foto-vintage" *ngIf="pEnt.titulo && !pEnt.esCartaManuscrita">
-                <h4 class="titulo-pie-vintage">{{ pEnt.titulo }}</h4>
-                <p class="fecha-pie-vintage" *ngIf="pEnt.fecha">{{ formatearFecha(pEnt.fecha) }}</p>
-                <p class="desc-pie-vintage" *ngIf="pEnt.descripcion && !esTextoDuplicado(pEnt.titulo, pEnt.descripcion)">{{ pEnt.descripcion }}</p>
+              <div class="pie-foto-vintage" *ngIf="!pEnt.esCartaManuscrita && (pEnt.titulo || pEnt.descripcion || pEnt.momento)">
+                <h4 class="titulo-pie-vintage" *ngIf="pEnt.titulo">{{ pEnt.titulo }}</h4>
+                <ng-container *ngTemplateOutlet="momentoRecuerdo; context: { m: pEnt.momento }"></ng-container>
+                                <p class="desc-pie-vintage" *ngIf="pEnt.descripcion && !esTextoDuplicado(pEnt.titulo, pEnt.descripcion)">{{ pEnt.descripcion }}</p>
               </div>
             </div>
           </ng-container>

@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, HostListener, ChangeDetectorRef, NgZone, ViewChild } from '@angular/core';
+import { Component, OnInit, OnDestroy, HostListener, ChangeDetectorRef, NgZone, ViewChild, ViewChildren, QueryList } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ArchivoService } from '../../../../servicios/archivo.service';
 import { ViajesPrevistosService } from '../../../../servicios/viajes-previstos.service';
@@ -62,6 +62,8 @@ interface PaginaMedia {
   distanciaInicioTramo?: number;
   distanciaFinTramo?: number;
   distanciaAcumuladaKm?: number;
+  /** Datos utiles del recuerdo (hora, punto del camino...) que sustituyen al nombre del archivo */
+  momento?: { hora: string; fecha: string; linea: string; progreso: number | null; hito: string };
   horaFormateada?: string;
   transportSegments?: any[];
   puntosClave?: PuntoClaveMapa[];
@@ -1166,7 +1168,82 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
       this.paginas[0].horaFormateada = this.itinerarioHoraInicio;
     }
 
+    this.calcularRecuerdosInfo();
+
     console.log(`📏⏱️ [Telemetría Álbum] Interpolada para ${totalPags} páginas en ${anclas.length} anclas: 0.0 km ➔ ${totalKm} km (${this.itinerarioHoraInicio} - ${this.itinerarioHoraFin})`);
+  }
+
+  /**
+   * Prepara, para cada foto/video/audio, lo que de verdad le sirve al usuario:
+   * hora, kilometro del recorrido, tiempo desde la salida, barra de progreso y algun hito.
+   */
+  private calcularRecuerdosInfo(): void {
+    const recuerdos = this.paginas.filter(p =>
+      !p.esIndice && !p.esCartaManuscrita && !p.esMapaAnimado && !p.esMapaGeneral && !p.esMapaItinerario &&
+      !!p.archivo?.id && (p.tipoMedia === 'imagen' || p.tipoMedia === 'video' || p.tipoMedia === 'audio'));
+
+    const total = this.distanciaTotalKm || 0;
+    const km = (n: number) => n.toLocaleString('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    const inicio = recuerdos.length ? this.obtenerTimestampReal(recuerdos[0]) : 0;
+    let diaAnterior = '';
+    let mitadMarcada = false;
+
+    recuerdos.forEach((p, i) => {
+      const hora = this.formatearHoraDePagina(p, p.horaFormateada || '');
+      const ts = this.obtenerTimestampReal(p);
+
+      // La fecha solo aparece al principio o cuando cambia de dia
+      const dia = ts > 0 ? new Date(ts).toISOString().substring(0, 10) : '';
+      let fecha = '';
+      if (dia && dia !== diaAnterior) {
+        fecha = new Date(ts).toLocaleDateString('es-ES', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+        diaAnterior = dia;
+      }
+
+      const partes: string[] = [];
+      if (hora) partes.push(hora);
+
+      let progreso: number | null = null;
+      const recorrido = p.distanciaAcumuladaKm;
+      if (total > 0 && recorrido !== undefined && recorrido !== null) {
+        progreso = Math.max(0, Math.min(1, recorrido / total));
+        partes.push(`km ${km(Math.min(recorrido, total))} de ${km(total)}`);
+      }
+
+      const minutos = inicio > 0 && ts > 0 ? Math.round((ts - inicio) / 60000) : 0;
+      if (i > 0 && minutos >= 1 && minutos < 24 * 60) {
+        const h = Math.floor(minutos / 60);
+        const m = minutos % 60;
+        partes.push(h > 0 ? `a ${h} h ${m} min de la salida` : `a ${m} min de la salida`);
+      }
+
+      let hito = '';
+      if (i === 0) hito = 'Salida';
+      else if (i === recuerdos.length - 1) hito = 'Último recuerdo';
+      else if (!mitadMarcada && progreso !== null && progreso >= 0.5) {
+        hito = 'Mitad del camino';
+        mitadMarcada = true;
+      }
+
+      p.momento = { hora, fecha, linea: partes.join(' · '), progreso, hito };
+    });
+
+    this.sustituirTextoTecnico();
+  }
+
+  /** Cambia "Tracking importado desde AudioPhotoApp - ..." por un resumen en lenguaje normal. */
+  private sustituirTextoTecnico(): void {
+    const tecnico = /^\s*tracking importado/i;
+    const afectadas = this.paginas.filter(p => p.descripcion && tecnico.test(p.descripcion));
+    if (afectadas.length === 0) return;
+
+    const datos = [this.obtenerDistanciaTotalTexto(), this.obtenerDuracionTotalTexto(), this.obtenerPasosTotalesTexto()]
+      .filter(Boolean);
+    const resumen = datos.length ? `Nuestro recorrido: ${datos.join(' · ')}` : 'Nuestro recorrido';
+    afectadas.forEach(p => {
+      const resto = (p.descripcion || '').split('\n').slice(1).join('\n');
+      p.descripcion = resto ? `${resumen}\n${resto}` : resumen;
+    });
   }
 
   spreads: SpreadLibro[] = [];
@@ -1330,6 +1407,162 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
     this.cdr.detectChanges();
   }
 
+  // ==========================================
+  // AJUSTES DE LA PORTADA ("como quieres ver tu album")
+  // ==========================================
+  mostrarAjustesPortada = false;
+
+  abrirAjustesPortada(event?: Event): void {
+    event?.stopPropagation();
+    this.mostrarAjustesPortada = true;
+    this.cdr.detectChanges();
+  }
+
+  cerrarAjustesPortada(): void {
+    this.mostrarAjustesPortada = false;
+    this.cdr.detectChanges();
+  }
+
+  /** Abre el album para pasar las paginas a mano, sin introduccion ni reproduccion automatica. */
+  abrirSinIntroduccion(event?: Event): void {
+    event?.stopPropagation();
+    this.abrirLibro(false, false);
+  }
+
+  /** Frases cortas que resumen como se va a ver el album (se muestran en la portada). */
+  get resumenAjustes(): string[] {
+    const r: string[] = [];
+    r.push(this.tipoIntro === 'video-mp4' ? 'Intro: película' : 'Intro: 3D');
+    if (this.incluirAnimacionesMapa) {
+      r.push(this.modoRutaImagen ? 'Mapas en imagen' : 'Mapas animados');
+    } else {
+      r.push('Sin mapas');
+    }
+    if (this.audioDisponible || this.audioViaje) {
+      r.push(this.musicaActivada ? 'Con música' : 'Sin música');
+    }
+    if (this.reproducirEnFullscreen) r.push('Pantalla completa');
+    return r;
+  }
+
+  // ==========================================
+  // PASO DE PAGINAS: fluidez, sonido y gestos
+  // ==========================================
+  /** Duracion del giro de hoja (debe coincidir con la animacion CSS .hoja-volteando-3d). */
+  private readonly DURACION_VOLTEO_MS = 800;
+  private volteoPendiente: number | null = null;
+
+  /** Direccion del giro en la vista de una sola pagina (pantalla completa); null = sin animacion. */
+  giroPaginaUnica: 'adelante' | 'atras' | null = null;
+  private temporizadorGiroUnica: any = null;
+
+  sonidoPaginas: boolean = localStorage.getItem('album_sonido_paginas') !== 'false';
+  private audioCtxPaginas: AudioContext | null = null;
+
+  get prefiereMenosMovimiento(): boolean {
+    try {
+      return !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    } catch {
+      return false;
+    }
+  }
+
+  toggleSonidoPaginas(event?: Event): void {
+    event?.stopPropagation();
+    this.sonidoPaginas = !this.sonidoPaginas;
+    localStorage.setItem('album_sonido_paginas', String(this.sonidoPaginas));
+    if (this.sonidoPaginas) this.reproducirSonidoPagina();
+    this.cdr.detectChanges();
+  }
+
+  /** Susurro de papel generado al vuelo (sin archivos de audio). */
+  private reproducirSonidoPagina(): void {
+    if (!this.sonidoPaginas || this.prefiereMenosMovimiento) return;
+    try {
+      const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext;
+      if (!Ctx) return;
+      if (!this.audioCtxPaginas) this.audioCtxPaginas = new Ctx();
+      const ctx = this.audioCtxPaginas as AudioContext;
+      if (ctx.state === 'suspended') ctx.resume();
+
+      const dur = 0.5;
+      const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+      const datos = buffer.getChannelData(0);
+      for (let i = 0; i < datos.length; i++) {
+        const t = i / datos.length;
+        const envolvente = Math.sin(Math.PI * Math.pow(t, 0.55)) * (1 - t * 0.4);
+        datos[i] = (Math.random() * 2 - 1) * envolvente;
+      }
+      const fuente = ctx.createBufferSource();
+      fuente.buffer = buffer;
+      const filtro = ctx.createBiquadFilter();
+      filtro.type = 'bandpass';
+      filtro.Q.value = 0.7;
+      filtro.frequency.setValueAtTime(800, ctx.currentTime);
+      filtro.frequency.exponentialRampToValueAtTime(3600, ctx.currentTime + dur);
+      const volumen = ctx.createGain();
+      volumen.gain.value = 0.1;
+      fuente.connect(filtro);
+      filtro.connect(volumen);
+      volumen.connect(ctx.destination);
+      fuente.start();
+    } catch {
+      /* sin audio: no pasa nada */
+    }
+  }
+
+  /** Reinicia la animacion de entrada de la pagina unica para que se note el cambio. */
+  private animarGiroPaginaUnica(direccion: number): void {
+    if (this.prefiereMenosMovimiento) return;
+    this.reproducirSonidoPagina();
+    clearTimeout(this.temporizadorGiroUnica);
+    this.giroPaginaUnica = null;
+    this.cdr.detectChanges();
+    requestAnimationFrame(() => {
+      this.giroPaginaUnica = direccion > 0 ? 'adelante' : 'atras';
+      this.cdr.detectChanges();
+      this.temporizadorGiroUnica = setTimeout(() => {
+        this.giroPaginaUnica = null;
+        this.cdr.detectChanges();
+      }, 700);
+    });
+  }
+
+  // --- Gestos: deslizar el dedo para pasar de pagina ---
+  private toqueLibroX = 0;
+  private toqueLibroY = 0;
+  private toqueLibroValido = false;
+
+  onTouchLibroInicio(ev: TouchEvent): void {
+    const t = ev.touches[0];
+    const objetivo = ev.target as HTMLElement | null;
+    // No interferir con controles, vídeos, audios ni mapas interactivos
+    this.toqueLibroValido = ev.touches.length === 1 &&
+      !objetivo?.closest('video, audio, button, a, input, select, textarea, .leaflet-container, app-gpx-animation, app-mini-mapa-gpx');
+    if (t) {
+      this.toqueLibroX = t.clientX;
+      this.toqueLibroY = t.clientY;
+    }
+  }
+
+  onTouchLibroFin(ev: TouchEvent): void {
+    if (!this.toqueLibroValido) return;
+    this.toqueLibroValido = false;
+    const t = ev.changedTouches[0];
+    if (!t) return;
+    const dx = t.clientX - this.toqueLibroX;
+    const dy = t.clientY - this.toqueLibroY;
+    if (Math.abs(dx) < 55 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    const direccion = dx < 0 ? 1 : -1; // deslizar a la izquierda = pagina siguiente
+    if (direccion > 0 && !this.hayPaginaSiguiente) return;
+    if (direccion < 0 && !this.hayPaginaAnterior) return;
+    if (this.mostrarFullscreen) {
+      this.navegarEnFullscreen(direccion);
+    } else {
+      this.cambiarPagina(direccion);
+    }
+  }
+
   toggleReproducirEnFullscreen(event?: Event): void {
     event?.stopPropagation();
     this.reproducirEnFullscreen = !this.reproducirEnFullscreen;
@@ -1434,6 +1667,7 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
 
   async ngOnInit(): Promise<void> {
     console.log('🔄 ngOnInit() ejecutado');
+    document.body.classList.add('album-inmersivo'); // oculta el menu inferior de la app en movil
     const introGuardada = localStorage.getItem('album_tipo_intro');
     if (introGuardada === '3d-interactiva' || introGuardada === 'video-mp4') {
       this.tipoIntro = introGuardada;
@@ -1450,6 +1684,7 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     console.log('🧹 ngOnDestroy() ejecutado');
+    document.body.classList.remove('album-inmersivo');
     this.destroy$.next();
     this.destroy$.complete();
 
@@ -2364,6 +2599,10 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
 
   @HostListener('document:keydown.escape', ['$event'])
   handleKeyboardEvent(event: Event) {  // <-- Cambiar a Event
+    if (this.mostrarAjustesPortada) {
+      this.cerrarAjustesPortada();
+      return;
+    }
     if (this.mostrarFullscreen) {
       this.cerrarFullscreen();
     } else if (this.mostrarInfoDetalle) {
@@ -2864,7 +3103,8 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
         }
       }
 
-      let tituloItem = archivo.descripcion || archivo.nombreArchivo || 'Sin título';
+      // Nunca se usa el nombre del archivo: la frase (si la hay) va en la descripcion
+      let tituloItem = '';
       if (tipoMedia === 'audio' && (!archivo.descripcion || archivo.descripcion.trim() === '')) {
         const hora = archivo.horaCaptura && archivo.horaCaptura !== '00:00:00' && archivo.horaCaptura.toLowerCase() !== 'desconocido' ? ` (${archivo.horaCaptura.substring(0, 5)})` : '';
         tituloItem = `Nota de voz${hora}`;
@@ -4469,8 +4709,9 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
     } catch (err: any) {
       console.error('❌ Error generando vídeo de ruta:', err);
       this.generandoVideoRutaEnCurso = false;
-      this.progresoRenderVideoRuta = 'Error al generar vídeo';
+      this.progresoRenderVideoRuta = '';
       this.cdr.detectChanges();
+      alert('No se pudo crear el vídeo de este tramo. Inténtalo de nuevo.\n\n' + (err?.message || ''));
     }
   }
 
@@ -5843,6 +6084,7 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
     if (this.modoRecuerdoActivo && !this.modoGuiadoActivo) {
       this.modoRecuerdoActivo = false;
       this.detenerSlideshow();
+      this.pausarContenidoVisible();
       return;
     }
 
@@ -5859,6 +6101,7 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
       this.abrirPaginaActualEnFullscreen();
     }
     this.iniciarSlideshow();
+    this.reanudarContenidoVisible();
   }
 
   toggleModoGuiado(event?: Event): void {
@@ -5958,6 +6201,12 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
       return;
     }
 
+    // Si la hoja aun se esta girando, se recuerda UN solo giro pendiente (en vez de saltar de golpe)
+    if (this.modoAlbumVintage && this.hojaVolteando3D) {
+      this.volteoPendiente = direccion;
+      return;
+    }
+
     if (this.spreads.length === 0 && this.paginas && this.paginas.length > 0) {
       this.construirSpreads();
     }
@@ -5967,8 +6216,9 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
       const spreadDestino = this.spreads[nuevoSpread];
       const nuevaPaginaIdx = spreadDestino?.indices[0] ?? 0;
 
-      if (this.modoAlbumVintage && !this.hojaVolteando3D) {
+      if (this.modoAlbumVintage && !this.hojaVolteando3D && !this.prefiereMenosMovimiento) {
         this.direccionVolteo3D = direccion > 0 ? 'adelante' : 'atras';
+        this.reproducirSonidoPagina();
 
         if (direccion > 0) {
           this.paginaVolteoSaliente = this.paginaSpreadDerecha;
@@ -6026,7 +6276,14 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
           }
 
           this.cdr.detectChanges();
-        }, 600);
+
+          // Si el usuario pidio otro giro mientras la hoja se movia, se hace ahora
+          const pendiente = this.volteoPendiente;
+          this.volteoPendiente = null;
+          if (pendiente) {
+            this.cambiarPagina(pendiente);
+          }
+        }, this.DURACION_VOLTEO_MS);
       } else {
         this.spreadActual = nuevoSpread;
         this.paginaActual = nuevaPaginaIdx;
@@ -6521,9 +6778,36 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
 
     if (this.reproduciendoSlideshow) {
       this.detenerSlideshow();
+      this.pausarContenidoVisible();
     } else {
       this.iniciarSlideshow();
+      this.reanudarContenidoVisible();
     }
+  }
+
+  // ─── Pausa / play también para vídeos y animaciones de la página ───────────
+  @ViewChildren(GpxAnimationComponent) private animacionesMapa?: QueryList<GpxAnimationComponent>;
+  private videosPausadosPorUsuario: HTMLVideoElement[] = [];
+
+  private pausarContenidoVisible(): void {
+    this.videosPausadosPorUsuario = Array.from(
+      document.querySelectorAll<HTMLVideoElement>('app-album-libro video.video-mapa-vintage, app-album-libro video.video-foto-vintage')
+    ).filter(v => !v.paused && !v.ended);
+    this.videosPausadosPorUsuario.forEach(v => v.pause());
+    this.animacionesMapa?.forEach(anim => anim.fijarPausaExterna(true));
+  }
+
+  private reanudarContenidoVisible(): void {
+    this.animacionesMapa?.forEach(anim => anim.fijarPausaExterna(false));
+    this.videosPausadosPorUsuario
+      .filter(v => v.isConnected)
+      .forEach(v => v.play().catch(err => console.warn('No se pudo reanudar el vídeo:', err)));
+    this.videosPausadosPorUsuario = [];
+    if (this.musicaActivada) this.intentarReproducirAudioViaje();
+
+    // Si el vídeo del mapa ya había terminado, no habrá nuevo aviso de fin: se pasa a la página siguiente
+    const mapa = document.querySelector<HTMLVideoElement>('app-album-libro video.video-mapa-vintage');
+    if (mapa && mapa.ended) this.avanzarSlideshow();
   }
 
   private iniciarSlideshow(): void {
@@ -7787,6 +8071,7 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
     const nuevoIdx = idx + direccion;
     if (nuevoIdx >= 0 && nuevoIdx < this.paginas.length) {
       this.detenerVideosActuales();
+      this.animarGiroPaginaUnica(direccion);
       this.paginaActual = nuevoIdx;
       this.paginaSinglePageActual = this.paginas[nuevoIdx];
       const spreadIdx = this.spreads.findIndex(s => s.indices.includes(nuevoIdx));
@@ -9123,6 +9408,7 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
             duracion: 0,
             archivo: p.archivo,
             titulo: p.titulo,
+            momento: p.momento,
             descripcion: p.descripcion,
             fecha: fechaHora.fecha,
             hora: fechaHora.hora,
@@ -9137,6 +9423,7 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
             duracion: 4,
             archivo: p.archivo,
             titulo: p.titulo || 'Nota de Voz',
+            momento: p.momento,
             descripcion: p.descripcion,
             fecha: fechaHora.fecha,
             hora: fechaHora.hora,
@@ -9151,6 +9438,7 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
             duracion: 3.5,
             archivo: p.archivo,
             titulo: p.titulo,
+            momento: p.momento,
             descripcion: p.descripcion,
             fecha: fechaHora.fecha,
             hora: fechaHora.hora,
