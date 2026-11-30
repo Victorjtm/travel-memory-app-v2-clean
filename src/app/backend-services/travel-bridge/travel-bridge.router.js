@@ -152,6 +152,60 @@ const upload = multer({
 // ----------------------------------------------------------------------------
 // GET /ping — AudioPhoto lo usa para comprobar que la dirección es Travel
 // ----------------------------------------------------------------------------
+// ¿Sigue existiendo el viaje en Travel?
+function viajeExiste(viajeId) {
+  if (!viajeId) return Promise.resolve(false);
+  const sqlite3 = require('sqlite3').verbose();
+  const db = new sqlite3.Database(DB_PATH, sqlite3.OPEN_READONLY);
+  return new Promise((resolve) => {
+    db.get('SELECT id FROM viajes WHERE id = ?', [viajeId], (err, row) => {
+      db.close();
+      resolve(!err && !!row);
+    });
+  });
+}
+
+// Aplica la fecha de la carpeta de la ruta (YYYYMMDD en rutaId) a viaje, itinerario y salud.
+// Devuelve la fecha aplicada (YYYY-MM-DD) o null si el nombre no trae fecha válida.
+function corregirFechaViaje({ rutaId, viajeId, itinerarioId, actividadId }) {
+  const m = String(rutaId || '').match(/(\d{4})(\d{2})(\d{2})/);
+  if (!m) return Promise.resolve(null);
+  const [y, mo, d] = [m[1], m[2], m[3]];
+  const fecha = new Date(`${y}-${mo}-${d}T12:00:00Z`);
+  if (isNaN(fecha) || fecha.toISOString().slice(0, 10) !== `${y}-${mo}-${d}`) return Promise.resolve(null);
+  const iso = `${y}-${mo}-${d}`;
+  const ddmmyyyy = `${d}/${mo}/${y}`;
+
+  const sqlite3 = require('sqlite3').verbose();
+  const db = new sqlite3.Database(DB_PATH);
+  const run = (sql, params) => new Promise((resolve, reject) => {
+    db.run(sql, params, function (err) { err ? reject(err) : resolve(this.changes); });
+  });
+  const get = (sql, params) => new Promise((resolve, reject) => {
+    db.get(sql, params, (err, row) => (err ? reject(err) : resolve(row)));
+  });
+
+  return (async () => {
+    try {
+      const viaje = await get('SELECT nombre FROM viajes WHERE id = ?', [viajeId]);
+      if (!viaje) return null;
+      // Sustituye la fecha dd/mm/yyyy del nombre por la correcta, si la lleva
+      const nombre = String(viaje.nombre || '').replace(/\d{2}\/\d{2}\/\d{4}/, ddmmyyyy);
+      await run('UPDATE viajes SET fecha_inicio = ?, fecha_fin = ?, nombre = ? WHERE id = ?', [iso, iso, nombre, viajeId]);
+      if (itinerarioId) {
+        await run('UPDATE ItinerarioGeneral SET fechaInicio = ?, fechaFin = ? WHERE id = ?', [iso, iso, itinerarioId]);
+      }
+      if (actividadId) {
+        // La salud guarda fecha y hora: se conserva la hora y se cambia el día
+        await run("UPDATE travel_health_activity SET date_walk = ? || substr(date_walk, 11) WHERE activity_id = ?", [iso, actividadId]);
+      }
+      return iso;
+    } finally {
+      db.close();
+    }
+  })();
+}
+
 router.get('/ping', (req, res) => {
   res.json({ success: true, app: 'travel-memory', servicio: 'travel-bridge', version: VERSION });
 });
@@ -173,6 +227,11 @@ router.post('/import', upload.any(), async (req, res) => {
     }
 
     const registro = leerRegistro();
+    // Si el viaje se borró en Travel, la entrada ya no es válida: se libera para reenviar
+    if (registro[rutaId] && !(await viajeExiste(registro[rutaId].viajeId))) {
+      delete registro[rutaId];
+      guardarRegistro(registro);
+    }
     if (registro[rutaId]) {
       return res.status(409).json({
         success: false,
@@ -226,6 +285,19 @@ router.post('/import', upload.any(), async (req, res) => {
       } catch (e) {
         avisos.push(`No se pudo guardar la salud: ${e.message}`);
       }
+    }
+
+    // Fecha de la ruta: la que dice el nombre de la carpeta (YYYYMMDD), no la del importador
+    try {
+      const corregida = await corregirFechaViaje({
+        rutaId,
+        viajeId: json.viajeId,
+        itinerarioId: json.itinerarioId,
+        actividadId: json.actividadId
+      });
+      if (corregida) registro[rutaId].fecha = corregida;
+    } catch (e) {
+      avisos.push(`No se pudo corregir la fecha: ${e.message}`);
     }
     guardarRegistro(registro);
 

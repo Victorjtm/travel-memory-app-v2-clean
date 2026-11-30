@@ -82,7 +82,7 @@ export class ActividadesItinerariosComponent implements OnInit {
       });
     }
     if (this.viajePrevistoId) {
-      this.http.get<any>(`${environment.apiUrl}/viajes-previstos/${this.viajePrevistoId}`).subscribe({
+      this.http.get<any>(`${environment.apiUrl}/viajes/${this.viajePrevistoId}`).subscribe({
         next: (v) => {
           this.viaje = v;
           this.cdr.detectChanges();
