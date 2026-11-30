@@ -642,6 +642,17 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
   }
 
   obtenerTituloIntroLimpio(): string {
+    if (this.soloFotos) {
+      const nombre = this.nombreLimpio(this.infoViaje?.nombre || this.infoViaje?.destino) || 'Mi viaje';
+      // Las fechas salen de las propias fotos (las del viaje pueden no abarcarlas)
+      const marcas = this.paginas.map(p => (p.archivo?.id ? this.obtenerTimestampReal(p) : 0)).filter(t => t > 0);
+      const corta = (t: number) => this.formatearFechaCorta(new Date(t).toISOString());
+      const ini = marcas.length ? corta(Math.min(...marcas)) : '';
+      const fin = marcas.length ? corta(Math.max(...marcas)) : '';
+      const fechas = ini && fin && fin !== ini ? `${ini} – ${fin}` : ini;
+      return [nombre.toUpperCase(), fechas].filter(Boolean).join(' - ');
+    }
+
     const localidades = this.extraerLocalidadesRecorridasViaje(this.listaItinerarios || []);
     let destinoLimpio = '';
 
@@ -1173,6 +1184,39 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
     console.log(`📏⏱️ [Telemetría Álbum] Interpolada para ${totalPags} páginas en ${anclas.length} anclas: 0.0 km ➔ ${totalKm} km (${this.itinerarioHoraInicio} - ${this.itinerarioHoraFin})`);
   }
 
+  /** Sin mapas del recorrido: el álbum es solo la portada y los recuerdos, uno por página. */
+  get soloFotos(): boolean {
+    return !this.incluirAnimacionesMapa;
+  }
+
+  private aplicarSoloFotos(paginas: PaginaMedia[]): PaginaMedia[] {
+    if (!this.soloFotos) return paginas;
+    // Portada propia: el nombre del viaje, sin kilómetros ni cadena de lugares
+    const portada = paginas[0]?.esCartaManuscrita
+      ? [{ ...paginas[0], titulo: this.nombreLimpio(this.infoViaje?.nombre || this.infoViaje?.destino) || 'Mi viaje', descripcion: '', desgloseTransporte: [] }]
+      : [];
+    const recuerdos = paginas.filter(p =>
+      !p.esCartaManuscrita && !p.esMapaAnimado && !p.esMapaGeneral && !p.esMapaItinerario && !p.esIndice &&
+      (p.tipoMedia === 'imagen' || p.tipoMedia === 'video' || p.tipoMedia === 'audio'));
+    return [...portada, ...recuerdos];
+  }
+
+  /** Hora de la toma solo si es de verdad: "12:00:00" es el relleno de las fotos sin hora (p. ej. WhatsApp). */
+  private horaReal(p: PaginaMedia, ts: number): string {
+    const guardada = p.archivo?.horaCaptura || '';
+    if (/^\d{1,2}:\d{2}/.test(guardada)) {
+      return guardada === '12:00:00' || guardada === '00:00:00' ? '' : guardada.substring(0, 5);
+    }
+    if (ts <= 0) return '';
+    const d = new Date(ts);
+    const hora = `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+    return hora === '00:00' || hora === '12:00' ? '' : hora;
+  }
+
+  private nombreLimpio(texto: string | undefined | null): string {
+    return (texto || '').replace(/[\\"]+/g, '').trim();
+  }
+
   /**
    * Prepara, para cada foto/video/audio, lo que de verdad le sirve al usuario:
    * hora, kilometro del recorrido, tiempo desde la salida, barra de progreso y algun hito.
@@ -1181,6 +1225,19 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
     const recuerdos = this.paginas.filter(p =>
       !p.esIndice && !p.esCartaManuscrita && !p.esMapaAnimado && !p.esMapaGeneral && !p.esMapaItinerario &&
       !!p.archivo?.id && (p.tipoMedia === 'imagen' || p.tipoMedia === 'video' || p.tipoMedia === 'audio'));
+
+    if (this.soloFotos) {
+      recuerdos.forEach(p => {
+        const ts = this.obtenerTimestampReal(p);
+        const hora = this.horaReal(p, ts);
+        const fecha = ts > 0
+          ? new Date(ts).toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+          : '';
+        p.momento = { hora, fecha, linea: hora, progreso: null, hito: '' };
+      });
+      this.sustituirTextoTecnico();
+      return;
+    }
 
     const total = this.distanciaTotalKm || 0;
     const km = (n: number) => n.toLocaleString('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -1233,6 +1290,10 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
 
   /** Cambia "Tracking importado desde AudioPhotoApp - ..." por un resumen en lenguaje normal. */
   private sustituirTextoTecnico(): void {
+    this.paginas.forEach(p => {
+      if (/^\s*importado desde (el )?escaneo/i.test(p.descripcion || '')) p.descripcion = '';
+    });
+
     const tecnico = /^\s*tracking importado/i;
     const afectadas = this.paginas.filter(p => p.descripcion && tecnico.test(p.descripcion));
     if (afectadas.length === 0) return;
@@ -1684,6 +1745,8 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     console.log('🧹 ngOnDestroy() ejecutado');
+    this.albumCerrado = true;
+    this.colaMapas = [];
     document.body.classList.remove('album-inmersivo');
     this.destroy$.next();
     this.destroy$.complete();
@@ -3174,7 +3237,7 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
 
     // Guardar paginas base y generar mapas animados según configuración
     this.paginasBase = paginasFinales;
-    this.paginas = await this.generarPaginasConAnimaciones(this.paginasBase);
+    this.paginas = this.aplicarSoloFotos(await this.generarPaginasConAnimaciones(this.paginasBase));
     this.imagenViajeUrlCache = null; // Invalidar cache para re-evaluar con las paginas cargadas
     this.calcularTelemetriaItinerario();
     this.construirSpreads();
@@ -3210,6 +3273,7 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
   }
 
   async actualizarConfiguracionAnimaciones(): Promise<void> {
+    setTimeout(() => this.atenderColaMapas(), 1500);
     console.log('🔄 Recalculando páginas del álbum según filtro de animaciones:', {
       incluir: this.incluirAnimacionesMapa,
       distanciaMinimaKm: this.distanciaMinimaAnimacionKm
@@ -3217,7 +3281,7 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
     this.cachePaginasPorFiltro.clear();
     this.isLoading = true;
     try {
-      this.paginas = await this.generarPaginasConAnimaciones(this.paginasBase);
+      this.paginas = this.aplicarSoloFotos(await this.generarPaginasConAnimaciones(this.paginasBase));
       this.calcularTelemetriaItinerario();
       this.construirSpreads();
       if (this.paginaActual >= this.paginas.length) {
@@ -4788,6 +4852,50 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
     };
   }
 
+  /** Ejecuta una tarea por elemento con un máximo de peticiones simultáneas. */
+  private async enParalelo<T>(elementos: T[], limite: number, tarea: (elemento: T) => Promise<void>): Promise<void> {
+    let siguiente = 0;
+    const trabajador = async () => {
+      while (siguiente < elementos.length) {
+        await tarea(elementos[siguiente++]);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(limite, elementos.length) }, trabajador));
+  }
+
+  // Mapas de cada día: se preparan en segundo plano, de uno en uno, con el álbum ya abierto
+  private colaMapas: Array<() => Promise<void>> = [];
+  private mapasEnCurso = 0;
+  private albumCerrado = false;
+
+  private encolarTareaMapa(tarea: () => Promise<void>): void {
+    this.colaMapas.push(tarea);
+    // se arranca en el siguiente ciclo, cuando la página ya está montada
+    setTimeout(() => this.atenderColaMapas(), 400);
+  }
+
+  private atenderColaMapas(): void {
+    if (!this.incluirAnimacionesMapa) return;
+
+    // Mientras el álbum se está montando no se hace nada: los mapas esperan
+    if (this.isLoading && !this.albumCerrado && this.colaMapas.length > 0) {
+      setTimeout(() => this.atenderColaMapas(), 800);
+      return;
+    }
+    while (!this.albumCerrado && this.mapasEnCurso < 1 && this.colaMapas.length > 0) {
+      const tarea = this.colaMapas.shift()!;
+      this.mapasEnCurso++;
+      tarea()
+        .catch(e => console.warn('⚠️ Mapa en segundo plano:', e))
+        .finally(() => {
+          this.mapasEnCurso--;
+          if (this.albumCerrado) return;
+          this.cdr.detectChanges();
+          setTimeout(() => this.atenderColaMapas(), 60);
+        });
+    }
+  }
+
   private async crearPaginasConDescripcionesItinerarios(archivos: PaginaMedia[]): Promise<PaginaMedia[]> {
     console.log('📖 Creando páginas con descripciones de itinerarios y mapas de doble página...');
 
@@ -4860,28 +4968,38 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
     // Generar mapas y contenido para cada itinerario
     const contenidoItinerarios: PaginaMedia[] = [];
 
+    // Los datos de todos los días se piden a la vez (antes, uno detrás de otro)
+    const precarga = new Map<number, { itinerarioCompleto: any; infoGpx: { gpx: string; distanciaKm: number; puntos: GpxPoint[] } }>();
+    await this.enParalelo(
+      itinerariosOrdenados.filter(it => (archivosPorItinerario.get(it.id) || []).length > 0),
+      6,
+      async (it: any) => {
+        let itinerarioCompleto: any = null;
+        try {
+          itinerarioCompleto = await firstValueFrom(
+            this.itinerarioService.obtenerItinerarioGeneral(it.id).pipe(takeUntil(this.destroy$))
+          );
+        } catch (error) {
+          console.warn(`⚠️ Error al cargar itinerario ${it.id}: ${error}`);
+        }
+        const infoGpx = await this.resolverGpxItinerario(actividadesPorItinerario.get(it.id) || [], archivosPorItinerario.get(it.id) || []);
+        precarga.set(it.id, { itinerarioCompleto, infoGpx });
+      }
+    );
+
     for (const itinerario of itinerariosOrdenados) {
       const fotosItinerario = archivosPorItinerario.get(itinerario.id) || [];
 
       if (fotosItinerario.length > 0) {
-        let itinerarioCompleto: any = null;
-        try {
-          itinerarioCompleto = await firstValueFrom(
-            this.itinerarioService.obtenerItinerarioGeneral(itinerario.id)
-              .pipe(takeUntil(this.destroy$))
-          );
-        } catch (error) {
-          console.warn(`⚠️ Error al cargar itinerario ${itinerario.id}: ${error}`);
-        }
+        const itinerarioCompleto: any = precarga.get(itinerario.id)?.itinerarioCompleto || null;
 
         const tituloItin = (itinerarioCompleto?.nombre || itinerario.nombre || `Itinerario #${itinerario.id}`).toUpperCase();
         const descItin = itinerarioCompleto?.descripcionGeneral || itinerario.descripcion || 'Diario de viaje y recorrido del itinerario.';
         const fechaItin = itinerarioCompleto?.fechaInicio || itinerario.fechaInicio || '';
         const diasItin = itinerarioCompleto?.duracionDias || this.calcularDiasEntreFechas(fechaItin, itinerarioCompleto?.fechaFin) || 1;
 
-        // Resolver GPX del itinerario
-        const actsItin = actividadesPorItinerario.get(itinerario.id) || [];
-        const infoItinGpx = await this.resolverGpxItinerario(actsItin, fotosItinerario);
+        // Recorrido del día (ya precargado)
+        const infoItinGpx = precarga.get(itinerario.id)?.infoGpx || { gpx: '', distanciaKm: 0, puntos: [] as GpxPoint[] };
 
         if (infoItinGpx.puntos.length > 0) {
           mapaGpsPorItinerario.set(itinerario.id, infoItinGpx.puntos);
@@ -4915,7 +5033,33 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
           };
           contenidoItinerarios.push(paginaDescripcion);
 
-          // 2. Mapa específico del Itinerario a doble página con puntos clave y pre-renderizado instantáneo
+          // 2. Mapa específico del Itinerario: la página se crea ya y sus nombres de lugar
+          //    y su imagen se completan en segundo plano para no retrasar la apertura del álbum.
+          const paginaMapaItin: PaginaMedia = {
+            archivo: {} as Archivo,
+            url: '',
+            titulo: `MAPA: ${tituloItin}`,
+            descripcion: descItin,
+            fecha: fechaItin,
+            tipoMedia: 'mapa-animado',
+            mimeType: '',
+            cargado: true,
+            esMapaAnimado: true,
+            esMapaItinerario: true,
+            duracionDias: diasItin,
+            trackGpx: infoItinGpx.gpx,
+            distanciaTramoKm: infoItinGpx.distanciaKm,
+            itinerarioId: itinerario.id,
+            multimedia: fotosItinerario,
+            puntosClave: [],
+            origenDireccion: '',
+            destinoDireccion: '',
+            origenInfo: null,
+            destinoInfo: null
+          };
+          contenidoItinerarios.push(paginaMapaItin);
+
+          this.encolarTareaMapa(async () => {
           let origenDireccionCompleta = '';
           let destinoDireccionCompleta = '';
           let origenInfo: any = null;
@@ -5005,63 +5149,40 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
           const tituloMapaItin = subtituloLugares ? `MAPA: ${subtituloLugares.toUpperCase()} (${tituloItin})` : `MAPA: ${tituloItin}`;
           const descMapaItin = descItin;
 
-          const paginaMapaItin: PaginaMedia = {
-            archivo: {} as Archivo,
-            url: '',
-            titulo: tituloMapaItin,
-            descripcion: descMapaItin,
-            fecha: fechaItin,
-            tipoMedia: 'mapa-animado',
-            mimeType: '',
-            cargado: true,
-            esMapaAnimado: true,
-            esMapaItinerario: true,
-            duracionDias: diasItin,
-            trackGpx: infoItinGpx.gpx,
-            distanciaTramoKm: infoItinGpx.distanciaKm,
-            itinerarioId: itinerario.id,
-            multimedia: fotosItinerario,
-            puntosClave: puntosClaveItin,
-            origenDireccion: origenDireccionCompleta,
-            destinoDireccion: destinoDireccionCompleta,
-            origenInfo: origenInfo,
-            destinoInfo: destinoInfo
-          };
-          contenidoItinerarios.push(paginaMapaItin);
+          paginaMapaItin.titulo = tituloMapaItin;
+          paginaMapaItin.puntosClave = puntosClaveItin;
+          paginaMapaItin.origenDireccion = origenDireccionCompleta;
+          paginaMapaItin.destinoDireccion = destinoDireccionCompleta;
+          paginaMapaItin.origenInfo = origenInfo;
+          paginaMapaItin.destinoInfo = destinoInfo;
 
-          // Consulta de pre-caché y generación de snapshot del mapa de itinerario para carga instantánea sin frames
           const idViajeActual = this.infoViaje?.id || this.contextoViaje?.viajeId;
           if (idViajeActual && itinerario.id) {
-            this.routeVideoGeneratorService.verificarSnapshotExiste(idViajeActual, 'itinerario', itinerario.id)
-              .then(async (snap) => {
-                if (snap.exists && snap.url) {
-                  const fullUrl = snap.url.startsWith('http') ? snap.url : `${environment.apiUrl || 'http://localhost:3000'}${snap.url}`;
-                  paginaMapaItin.urlMapaRenderizado = fullUrl;
-                  paginaMapaItin.url = fullUrl;
-                  this.cdr.detectChanges();
-                } else if (infoItinGpx.gpx) {
-                  try {
-                    const urlGen = await this.routeVideoGeneratorService.generarYSubirSnapshotMapa(
-                      idViajeActual,
-                      infoItinGpx.gpx,
-                      tituloMapaItin,
-                      descMapaItin,
-                      infoItinGpx.distanciaKm,
-                      'itinerario',
-                      itinerario.id,
-                      puntosClaveItin
-                    );
-                    const fullUrl = urlGen.startsWith('http') ? urlGen : `${environment.apiUrl || 'http://localhost:3000'}${urlGen}`;
-                    paginaMapaItin.urlMapaRenderizado = fullUrl;
-                    paginaMapaItin.url = fullUrl;
-                    this.cdr.detectChanges();
-                  } catch (e) {
-                    console.warn(`⚠️ No se pudo generar snapshot de mapa itinerario ${itinerario.id}:`, e);
-                  }
-                }
-              })
-              .catch((e) => console.warn(`⚠️ Error al verificar snapshot de itinerario ${itinerario.id}:`, e));
+            try {
+              const snap = await this.routeVideoGeneratorService.verificarSnapshotExiste(idViajeActual, 'itinerario', itinerario.id);
+              let url = snap.exists && snap.url ? snap.url : '';
+              if (!url && infoItinGpx.gpx) {
+                url = await this.routeVideoGeneratorService.generarYSubirSnapshotMapa(
+                  idViajeActual,
+                  infoItinGpx.gpx,
+                  tituloMapaItin,
+                  descItin,
+                  infoItinGpx.distanciaKm,
+                  'itinerario',
+                  itinerario.id,
+                  puntosClaveItin
+                );
+              }
+              if (url) {
+                const fullUrl = url.startsWith('http') ? url : `${environment.apiUrl || 'http://localhost:3000'}${url}`;
+                paginaMapaItin.urlMapaRenderizado = fullUrl;
+                paginaMapaItin.url = fullUrl;
+              }
+            } catch (e) {
+              console.warn(`⚠️ No se pudo preparar el mapa del itinerario ${itinerario.id}:`, e);
+            }
           }
+          });
 
           // 3. Fotos ordenadas del itinerario
           contenidoItinerarios.push(...fotosItinerario);
@@ -5347,8 +5468,8 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
     const actividadesPorItinerario = new Map<number, any[]>();
 
     try {
-      // Cargar actividades para cada itinerario
-      for (const itinerario of this.listaItinerarios) {
+      // Cargar actividades de todos los itinerarios (varias peticiones a la vez)
+      await this.enParalelo(this.listaItinerarios, 6, async (itinerario: any) => {
         const actividades = await firstValueFrom(
           this.actividadesItinerariosService.getByItinerario(itinerario.id)
             .pipe(takeUntil(this.destroy$))
@@ -5356,9 +5477,8 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
 
         if (actividades && actividades.length > 0) {
           actividadesPorItinerario.set(itinerario.id, actividades);
-          console.log(`📋 Cargadas ${actividades.length} actividades para itinerario ${itinerario.id}`);
         }
-      }
+      });
 
       console.log('📋 Actividades cargadas por itinerario:', actividadesPorItinerario.size);
       return actividadesPorItinerario;
@@ -8160,6 +8280,17 @@ export class AlbumLibroComponent implements OnInit, OnDestroy {
   }
 
   getDescripcionContextual(): string {
+    if (this.soloFotos) {
+      const fotos = this.paginas.filter(p => !p.esCartaManuscrita && p.tipoMedia === 'imagen').length;
+      const videos = this.paginas.filter(p => p.tipoMedia === 'video').length;
+      const audios = this.paginas.filter(p => p.tipoMedia === 'audio').length;
+      return [
+        fotos ? `${fotos} ${fotos === 1 ? 'foto' : 'fotos'}` : '',
+        videos ? `${videos} ${videos === 1 ? 'vídeo' : 'vídeos'}` : '',
+        audios ? `${audios} ${audios === 1 ? 'audio' : 'audios'}` : ''
+      ].filter(Boolean).join(' · ');
+    }
+
     const totalArchivos = this.paginas.length > 0 ? this.paginas.length - 1 : 0;
     const stats = this.obtenerEstadisticasTipos();
     const plurales: { [key: string]: string } = {

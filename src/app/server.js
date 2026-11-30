@@ -2133,22 +2133,51 @@ function generarMiniaturaVideo(archivoId, rutaCompleta, callback) {
   const folder = path.dirname(rutaCompleta);
   const outputPath = path.join(folder, thumbnailName);
 
-  // Comando ffmpeg: extraer 1 frame en el segundo 1
-  const command = `${FFMPEG_BIN} -ss 1 -i "${rutaCompleta}" -vframes 1 -q:v 2 -y "${outputPath}"`;
-
   console.log(`🎬 [FFMPEG] Generando miniatura para ID ${archivoId}...`);
 
-  exec(command, (error, stdout, stderr) => {
-    if (error) {
-      console.error(`❌ [FFMPEG] Error generando miniatura para ID ${archivoId}:`, error.message);
-      return callback(null);
-    }
+  // Un fotograma del segundo 1; si el video es más corto, el primero
+  const intentar = (segundo, siguiente) => {
+    exec(`${FFMPEG_BIN} -ss ${segundo} -i "${rutaCompleta}" -vframes 1 -q:v 2 -y "${outputPath}"`, (error) => {
+      if (!error && fs.existsSync(outputPath)) {
+        // Ruta relativa a la carpeta uploads para guardar en DB
+        return callback(path.relative(uploadsPath, outputPath).replace(/\\/g, '/'));
+      }
+      if (siguiente !== undefined) return intentar(siguiente);
+      console.error(`❌ [FFMPEG] No se pudo generar miniatura para ID ${archivoId}`);
+      callback(null);
+    });
+  };
+  intentar(1, 0);
+}
 
-    // Calcular ruta relativa a la carpeta uploads para guardar en DB
-    const relativePath = path.relative(uploadsPath, outputPath).replace(/\\/g, '/');
-    console.log(`✅ [FFMPEG] Miniatura creada: ${relativePath}`);
-    callback(relativePath);
-  });
+/** Crea, de una en una, las miniaturas de los videos que aún no la tienen. */
+let generandoMiniaturas = false;
+async function generarMiniaturasPendientes() {
+  if (generandoMiniaturas) return { procesados: 0, total: 0 };
+  generandoMiniaturas = true;
+  let procesados = 0;
+  try {
+    const videos = await dbQuery.all(
+      "SELECT id, rutaArchivo FROM archivos WHERE tipo = 'video' AND (urlPoster IS NULL OR urlPoster = '')", []
+    );
+    for (const v of videos) {
+      const relativa = String(v.rutaArchivo || '').replace(/^uploads[\\\/]/, '');
+      const rutaCompleta = path.join(uploadsPath, relativa);
+      if (!relativa || !fs.existsSync(rutaCompleta)) continue;
+      const miniatura = await new Promise((resolve) => generarMiniaturaVideo(v.id, rutaCompleta, resolve));
+      if (miniatura) {
+        await dbQuery.run('UPDATE archivos SET urlPoster = ? WHERE id = ?', [miniatura, v.id]);
+        procesados++;
+      }
+    }
+    if (videos.length) console.log(`🎞️ Miniaturas de vídeo creadas: ${procesados} de ${videos.length}`);
+    return { procesados, total: videos.length };
+  } catch (err) {
+    console.error('❌ Error creando miniaturas pendientes:', err.message);
+    return { procesados, total: 0 };
+  } finally {
+    generandoMiniaturas = false;
+  }
 }
 
 /**
@@ -3474,10 +3503,10 @@ app.get('/viajes', (req, res) => {
   const sql = `
     SELECT 
       v.*,
-      (SELECT a.rutaArchivo FROM archivos a 
+      (SELECT CASE WHEN a.tipo = 'video' THEN a.urlPoster ELSE a.rutaArchivo END FROM archivos a 
        JOIN actividades act ON a.actividadId = act.id 
-       WHERE a.tipo = 'foto' AND act.viajePrevistoId = v.id 
-       ORDER BY RANDOM() LIMIT 1) AS foto_fallback,
+       WHERE (a.tipo IN ('foto','imagen') OR (a.tipo = 'video' AND IFNULL(a.urlPoster, '') <> '')) AND act.viajePrevistoId = v.id
+       ORDER BY (a.tipo = 'video') ASC, RANDOM() LIMIT 1) AS foto_fallback,
       (SELECT COALESCE(SUM(act.distanciaKm), 0) FROM actividades act WHERE act.viajePrevistoId = v.id) AS total_km,
       (SELECT COALESCE(SUM(act.duracionSegundos), 0) FROM actividades act WHERE act.viajePrevistoId = v.id) AS total_segundos_raw,
       (SELECT COALESCE(SUM(act.pasosEstimados), 0) FROM actividades act WHERE act.viajePrevistoId = v.id) AS total_pasos_raw,
@@ -3493,7 +3522,7 @@ app.get('/viajes', (req, res) => {
 
     // Agregar URL completa para las imágenes y audios + Plan B foto aleatoria
     const viajesConImagenUrl = rows.map(viaje => {
-      const fallbackUrl = viaje.foto_fallback ? `${req.protocol}://${req.get('host')}/uploads/${viaje.foto_fallback}` : null;
+      const fallbackUrl = viaje.foto_fallback ? `${req.protocol}://${req.get('host')}/uploads/${String(viaje.foto_fallback).replace(/^uploads[\\\/]/, '')}` : null;
       const imagenUrl = viaje.imagen ? `${req.protocol}://${req.get('host')}/uploads/${viaje.imagen}` : fallbackUrl;
 
       let desglose = [];
@@ -3578,10 +3607,10 @@ app.get('/viajes/:id', async (req, res) => {
   const sql = `
     SELECT 
       v.*,
-      (SELECT a.rutaArchivo FROM archivos a 
+      (SELECT CASE WHEN a.tipo = 'video' THEN a.urlPoster ELSE a.rutaArchivo END FROM archivos a 
        JOIN actividades act ON a.actividadId = act.id 
-       WHERE a.tipo = 'foto' AND act.viajePrevistoId = v.id 
-       ORDER BY RANDOM() LIMIT 1) AS foto_fallback,
+       WHERE (a.tipo IN ('foto','imagen') OR (a.tipo = 'video' AND IFNULL(a.urlPoster, '') <> '')) AND act.viajePrevistoId = v.id
+       ORDER BY (a.tipo = 'video') ASC, RANDOM() LIMIT 1) AS foto_fallback,
       (SELECT COALESCE(SUM(act.distanciaKm), 0) FROM actividades act WHERE act.viajePrevistoId = v.id) AS total_km,
       (SELECT COALESCE(SUM(act.duracionSegundos), 0) FROM actividades act WHERE act.viajePrevistoId = v.id) AS total_segundos_raw,
       (SELECT COALESCE(SUM(act.pasosEstimados), 0) FROM actividades act WHERE act.viajePrevistoId = v.id) AS total_pasos_raw,
@@ -3599,7 +3628,7 @@ app.get('/viajes/:id', async (req, res) => {
       return;
     }
 
-    const fallbackUrl = row.foto_fallback ? `${req.protocol}://${req.get('host')}/uploads/${row.foto_fallback}` : null;
+    const fallbackUrl = row.foto_fallback ? `${req.protocol}://${req.get('host')}/uploads/${String(row.foto_fallback).replace(/^uploads[\\\/]/, '')}` : null;
     const imagenUrl = row.imagen ? `${req.protocol}://${req.get('host')}/uploads/${row.imagen}` : fallbackUrl;
 
     let desglose = [];
@@ -4926,16 +4955,16 @@ app.get('/itinerarios', async (req, res) => {
   // Ordenación: 1) fecha ASC, 2) hora mínima real de actividades ASC.
   const sqlConViaje = `
     SELECT ig.*,
-      (SELECT a.rutaArchivo FROM archivos a 
+      (SELECT CASE WHEN a.tipo = 'video' THEN a.urlPoster ELSE a.rutaArchivo END FROM archivos a 
        JOIN actividades act ON a.actividadId = act.id 
-       WHERE a.tipo = 'foto' AND act.itinerarioId = ig.id 
-       ORDER BY a.id ASC LIMIT 1) AS foto_fallback,
+       WHERE (a.tipo IN ('foto','imagen') OR (a.tipo = 'video' AND IFNULL(a.urlPoster, '') <> '')) AND act.itinerarioId = ig.id
+       ORDER BY (a.tipo = 'video') ASC, a.id ASC LIMIT 1) AS foto_fallback,
       (SELECT act.rutaMapaCompleto FROM actividades act 
        WHERE act.itinerarioId = ig.id AND act.rutaMapaCompleto IS NOT NULL AND act.rutaMapaCompleto != '' 
        LIMIT 1) AS mapa_fallback,
       (SELECT COUNT(a.id) FROM archivos a 
        JOIN actividades act ON a.actividadId = act.id 
-       WHERE a.tipo = 'foto' AND act.itinerarioId = ig.id) AS total_fotos,
+       WHERE a.tipo IN ('foto','imagen') AND act.itinerarioId = ig.id) AS total_fotos,
       (SELECT COUNT(a.id) FROM archivos a 
        JOIN actividades act ON a.actividadId = act.id 
        WHERE a.tipo = 'video' AND act.itinerarioId = ig.id) AS total_videos,
@@ -4966,16 +4995,16 @@ app.get('/itinerarios', async (req, res) => {
 
   const sqlSinViaje = `
     SELECT ig.*,
-      (SELECT a.rutaArchivo FROM archivos a 
+      (SELECT CASE WHEN a.tipo = 'video' THEN a.urlPoster ELSE a.rutaArchivo END FROM archivos a 
        JOIN actividades act ON a.actividadId = act.id 
-       WHERE a.tipo = 'foto' AND act.itinerarioId = ig.id 
-       ORDER BY a.id ASC LIMIT 1) AS foto_fallback,
+       WHERE (a.tipo IN ('foto','imagen') OR (a.tipo = 'video' AND IFNULL(a.urlPoster, '') <> '')) AND act.itinerarioId = ig.id
+       ORDER BY (a.tipo = 'video') ASC, a.id ASC LIMIT 1) AS foto_fallback,
       (SELECT act.rutaMapaCompleto FROM actividades act 
        WHERE act.itinerarioId = ig.id AND act.rutaMapaCompleto IS NOT NULL AND act.rutaMapaCompleto != '' 
        LIMIT 1) AS mapa_fallback,
       (SELECT COUNT(a.id) FROM archivos a 
        JOIN actividades act ON a.actividadId = act.id 
-       WHERE a.tipo = 'foto' AND act.itinerarioId = ig.id) AS total_fotos,
+       WHERE a.tipo IN ('foto','imagen') AND act.itinerarioId = ig.id) AS total_fotos,
       (SELECT COUNT(a.id) FROM archivos a 
        JOIN actividades act ON a.actividadId = act.id 
        WHERE a.tipo = 'video' AND act.itinerarioId = ig.id) AS total_videos,
@@ -5018,7 +5047,7 @@ app.get('/itinerarios', async (req, res) => {
         console.warn(`Error stats itinerario ${it.id}:`, e.message);
       }
 
-      const fotoUrl = it.foto_fallback ? `${baseUrl}/uploads/${it.foto_fallback}` : null;
+      const fotoUrl = it.foto_fallback ? `${baseUrl}/uploads/${String(it.foto_fallback).replace(/^uploads[\\\/]/, '')}` : null;
       const mapaUrl = it.mapa_fallback ? `${baseUrl}/uploads/${it.mapa_fallback}` : null;
       const imagenUrl = fotoUrl || mapaUrl;
 
@@ -5070,16 +5099,16 @@ app.get('/itinerarios/:id', async (req, res) => {
   try {
     const sql = `
       SELECT ig.*,
-        (SELECT a.rutaArchivo FROM archivos a 
+        (SELECT CASE WHEN a.tipo = 'video' THEN a.urlPoster ELSE a.rutaArchivo END FROM archivos a 
          JOIN actividades act ON a.actividadId = act.id 
-         WHERE a.tipo = 'foto' AND act.itinerarioId = ig.id 
-         ORDER BY a.id ASC LIMIT 1) AS foto_fallback,
+         WHERE (a.tipo IN ('foto','imagen') OR (a.tipo = 'video' AND IFNULL(a.urlPoster, '') <> '')) AND act.itinerarioId = ig.id
+         ORDER BY (a.tipo = 'video') ASC, a.id ASC LIMIT 1) AS foto_fallback,
         (SELECT act.rutaMapaCompleto FROM actividades act 
          WHERE act.itinerarioId = ig.id AND act.rutaMapaCompleto IS NOT NULL AND act.rutaMapaCompleto != '' 
          LIMIT 1) AS mapa_fallback,
         (SELECT COUNT(a.id) FROM archivos a 
          JOIN actividades act ON a.actividadId = act.id 
-         WHERE a.tipo = 'foto' AND act.itinerarioId = ig.id) AS total_fotos,
+         WHERE a.tipo IN ('foto','imagen') AND act.itinerarioId = ig.id) AS total_fotos,
         (SELECT COUNT(a.id) FROM archivos a 
          JOIN actividades act ON a.actividadId = act.id 
          WHERE a.tipo = 'video' AND act.itinerarioId = ig.id) AS total_videos,
@@ -5104,7 +5133,7 @@ app.get('/itinerarios/:id', async (req, res) => {
     }
 
     const baseUrl = `${req.protocol}://${req.get('host')}`;
-    const fotoUrl = row.foto_fallback ? `${baseUrl}/uploads/${row.foto_fallback}` : null;
+    const fotoUrl = row.foto_fallback ? `${baseUrl}/uploads/${String(row.foto_fallback).replace(/^uploads[\\\/]/, '')}` : null;
     const mapaUrl = row.mapa_fallback ? `${baseUrl}/uploads/${row.mapa_fallback}` : null;
     const imagenUrl = fotoUrl || mapaUrl;
 
@@ -5570,11 +5599,11 @@ app.get('/actividades', (req, res) => {
   let sql = `
     SELECT act.*,
       ta.nombre AS tipoActividadNombre,
-      (SELECT a.rutaArchivo FROM archivos a 
-       WHERE a.tipo = 'foto' AND a.actividadId = act.id 
-       ORDER BY a.id ASC LIMIT 1) AS foto_fallback,
+      (SELECT CASE WHEN a.tipo = 'video' THEN a.urlPoster ELSE a.rutaArchivo END FROM archivos a 
+       WHERE (a.tipo IN ('foto','imagen') OR (a.tipo = 'video' AND IFNULL(a.urlPoster, '') <> '')) AND a.actividadId = act.id
+       ORDER BY (a.tipo = 'video') ASC, a.id ASC LIMIT 1) AS foto_fallback,
       (SELECT COUNT(a.id) FROM archivos a 
-       WHERE a.tipo = 'foto' AND a.actividadId = act.id) AS total_fotos,
+       WHERE a.tipo IN ('foto','imagen') AND a.actividadId = act.id) AS total_fotos,
       (SELECT COUNT(a.id) FROM archivos a 
        WHERE a.tipo = 'video' AND a.actividadId = act.id) AS total_videos,
       (SELECT COUNT(a.id) FROM archivos a 
@@ -5598,7 +5627,7 @@ app.get('/actividades', (req, res) => {
     if (err) return res.status(500).json({ error: err.message });
     const baseUrl = `${req.protocol}://${req.get('host')}`;
     const procesados = (rows || []).map(act => {
-      const fotoUrl = act.foto_fallback ? `${baseUrl}/uploads/${act.foto_fallback}` : null;
+      const fotoUrl = act.foto_fallback ? `${baseUrl}/uploads/${String(act.foto_fallback).replace(/^uploads[\\\/]/, '')}` : null;
       const mapaUrl = (act.rutaMapaCompleto && act.rutaMapaCompleto !== '') ? `${baseUrl}/uploads/${act.rutaMapaCompleto}` : null;
       return {
         ...act,
@@ -10940,6 +10969,8 @@ app.post('/import-tracking', (req, res, next) => {
       console.warn('⚠️ Error al actualizar estadísticas acumuladas del viaje:', eEst);
     }
 
+    setTimeout(() => generarMiniaturasPendientes(), 1000);
+
     res.status(201).json({
       success: true,
       viajeId,
@@ -11211,41 +11242,8 @@ app.get('/ia/sesiones-activas', (req, res) => {
  * Procesa vídeos que no tienen urlPoster.
  */
 app.post('/api/admin/generate-missing-thumbnails', async (req, res) => {
-  try {
-    const videosSinPoster = await dbQuery.all(
-      "SELECT id, rutaArchivo FROM archivos WHERE tipo = 'video' AND (urlPoster IS NULL OR urlPoster = '')"
-    );
-
-    console.log(`🔄 [Admin] Iniciando generación de ${videosSinPoster.length} miniaturas...`);
-
-    let procesados = 0;
-    // Procesamos de uno en uno para no saturar el sistema
-    for (const v of videosSinPoster) {
-      const fullPath = path.join(uploadsPath, v.rutaArchivo);
-      if (fs.existsSync(fullPath)) {
-        await new Promise(resolve => {
-          generarMiniaturaVideo(v.id, fullPath, (thumbPath) => {
-            if (thumbPath) {
-              db.run("UPDATE archivos SET urlPoster = ? WHERE id = ?", [thumbPath, v.id], () => {
-                procesados++;
-                resolve();
-              });
-            } else {
-              resolve();
-            }
-          });
-        });
-      }
-    }
-
-    res.json({
-      success: true,
-      mensaje: `Procesados ${procesados} vídeos de un total de ${videosSinPoster.length}`
-    });
-  } catch (error) {
-    console.error('❌ [Admin] Error en generación masiva:', error.message);
-    res.status(500).json({ error: error.message });
-  }
+  const r = await generarMiniaturasPendientes();
+  res.json({ success: true, mensaje: `Procesados ${r.procesados} vídeos de un total de ${r.total}` });
 });
 
 console.log('🤖 Endpoints de IA configurados');
@@ -12202,6 +12200,9 @@ const configureServerTimeouts = (server) => {
 };
 
 // Servidor HTTP (para compatibilidad)
+// Un momento después de arrancar se completan las miniaturas de vídeo que falten
+setTimeout(() => generarMiniaturasPendientes(), 5000);
+
 const httpServer = app.listen(PORT, '0.0.0.0', () => {
   console.log(`Servidor backend HTTP escuchando en http://0.0.0.0:${PORT}`);
 });

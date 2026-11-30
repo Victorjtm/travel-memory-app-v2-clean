@@ -230,11 +230,11 @@
               <strong>{{ totalRecuerdosDisplay }}</strong>
               <span>Recuerdos</span>
             </div>
-            <div class="stat-item-vintage">
+            <div class="stat-item-vintage" *ngIf="!soloFotos">
               <strong>{{ listaItinerarios.length || 1 }}</strong>
               <span>Itinerarios</span>
             </div>
-            <div class="stat-item-vintage">
+            <div class="stat-item-vintage" *ngIf="!soloFotos">
               <strong>{{ distanciaTotalKm | number:'1.2-2' }} km</strong>
               <span>Recorrido</span>
             </div>
@@ -318,7 +318,7 @@
         <!-- Título Principal con Relieve Dorado y Grabado en Cuero -->
         <ng-container *ngIf="infoViaje as info; else fallbackTitulo3D">
           <h1 class="titulo-dorado-viaje">{{ info.nombre || getTituloContextual() }}</h1>
-          <div class="fechas-doradas-viaje" *ngIf="info.fechaInicio">
+          <div class="fechas-doradas-viaje" *ngIf="info.fechaInicio && !soloFotos">
             <i class="fas fa-calendar-alt"></i>
             <span>{{ info.fechaInicio | date:'longDate':'es' }}<ng-container *ngIf="info.fechaFin"> – {{ info.fechaFin |
                 date:'longDate':'es' }}</ng-container></span>
@@ -360,7 +360,7 @@
             <span class="placa-valor"><i class="fas fa-music"></i></span>
             <span class="placa-label">Música</span>
           </div>
-          <div class="placa-laton-item">
+          <div class="placa-laton-item" *ngIf="!soloFotos">
             <span class="placa-valor">{{ listaItinerarios.length || 1 }}</span>
             <span class="placa-label"><i class="fas fa-map-marked-alt"></i> {{ listaItinerarios.length === 1 ?
               'Itinerario' : 'Itinerarios' }}</span>
@@ -2134,7 +2134,7 @@
 <!-- 📏⏱️ PLANTILLA REUTILIZABLE: WIDGET TELEMÉTRICO (ODÓMETRO Y HORA) -->
 <!-- ================================================================ -->
 <ng-template #telemetriaHudTemplate let-fullscreen="fullscreen">
-  <aside class="telemetria-itinerario-hud" *ngIf="mostrarTelemetriaHud && telemetriaActual as telem"
+  <aside class="telemetria-itinerario-hud" *ngIf="mostrarTelemetriaHud && !soloFotos && telemetriaActual as telem"
     [class.hud-fullscreen-mode]="fullscreen" (click)="$event.stopPropagation()"
     [attr.aria-label]="'Telemetría del recorrido: ' + telem.kmActual + ' km acumulados, ' + (telem.esDobleHora ? ('Foto 1: ' + telem.horaIzquierda + ', Foto 2: ' + telem.horaDerecha) : ('hora ' + telem.horaActual))">
 
@@ -2225,9 +2225,9 @@
 
 <!-- Datos utiles de cada recuerdo (sustituyen al nombre del archivo) -->
 <ng-template #momentoRecuerdo let-m="m">
-  <div class="momento-recuerdo" *ngIf="m && (m.linea || m.hito)">
+  <div class="momento-recuerdo" *ngIf="m && (m.fecha || m.linea || m.hito)">
     <span class="momento-hito" *ngIf="m.hito">✦ {{ m.hito }}</span>
-    <span class="momento-linea"><ng-container *ngIf="m.fecha">{{ m.fecha }} · </ng-container>{{ m.linea }}</span>
+    <span class="momento-linea">{{ m.fecha }}<ng-container *ngIf="m.fecha && m.linea"> · </ng-container>{{ m.linea }}</span>
     <span class="momento-barra" *ngIf="m.progreso !== null" aria-hidden="true">
       <span class="momento-relleno" [style.width.%]="m.progreso * 100"></span>
       <span class="momento-punto" [style.left.%]="m.progreso * 100"></span>
@@ -2535,7 +2535,7 @@
                   <strong>{{ totalRecuerdosDisplay }}</strong>
                   <span>Recuerdos</span>
                 </div>
-                <div class="stat-item-vintage">
+                <div class="stat-item-vintage" *ngIf="!soloFotos">
                   <strong>{{ listaItinerarios.length || 1 }}</strong>
                   <span>Itinerarios</span>
                 </div>
@@ -2648,11 +2648,11 @@
                     <strong>{{ totalRecuerdosDisplay }}</strong>
                     <span>Recuerdos</span>
                   </div>
-                  <div class="stat-item-vintage">
+                  <div class="stat-item-vintage" *ngIf="!soloFotos">
                     <strong>{{ listaItinerarios.length || 1 }}</strong>
                     <span>Itinerarios</span>
                   </div>
-                  <div class="stat-item-vintage">
+                  <div class="stat-item-vintage" *ngIf="!soloFotos">
                     <strong>{{ distanciaTotalKm | number:'1.2-2' }} km</strong>
                     <span>Recorrido</span>
                   </div>
