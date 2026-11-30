@@ -269,6 +269,9 @@ if (fs.existsSync(assetsPath)) {
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 app.use('/api/health', cors(), require('./backend-services/health/health.router'));
 
+// PUENTE AUDIOPHOTO → TRAVEL (endpoints nuevos; /import-tracking no se modifica)
+app.use('/api/travel-bridge', cors(), require('./backend-services/travel-bridge/travel-bridge.router'));
+
 // Configurar la base de datos SQLite
 const db = new sqlite3.Database('./viajes.db', (err) => {
   if (err) {
