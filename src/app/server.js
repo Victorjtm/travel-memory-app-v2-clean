@@ -161,6 +161,11 @@ app.use(cors({
       console.log('✅ [CORS] Origen permitido (ngrok):', origin);
       return callback(null, true);
     }
+    // App Android AudioPhoto (Capacitor sirve la web en https://localhost)
+    if (origin === 'https://localhost' || origin === 'http://localhost' || origin === 'capacitor://localhost') {
+      console.log('✅ [CORS] App móvil permitida:', origin);
+      return callback(null, true);
+    }
     if (/^https:\/\/.*\.ngrok\.io$/.test(origin)) {
       console.log('✅ [CORS] Origen permitido (ngrok.io):', origin);
       return callback(null, true);
