@@ -168,7 +168,8 @@ function viajeExiste(viajeId) {
 // Aplica la fecha de la carpeta de la ruta (YYYYMMDD en rutaId) a viaje, itinerario y salud.
 // Devuelve la fecha aplicada (YYYY-MM-DD) o null si el nombre no trae fecha válida.
 function corregirFechaViaje({ rutaId, viajeId, itinerarioId, actividadId }) {
-  const m = String(rutaId || '').match(/(\d{4})(\d{2})(\d{2})/);
+  // Solo fechas delimitadas por guiones bajos o inicio/fin, p. ej. Recorrido_20261106_111700
+  const m = String(rutaId || '').match(/(?:^|_)(\d{4})(\d{2})(\d{2})(?=_|$)/);
   if (!m) return Promise.resolve(null);
   const [y, mo, d] = [m[1], m[2], m[3]];
   const fecha = new Date(`${y}-${mo}-${d}T12:00:00Z`);
@@ -244,9 +245,19 @@ router.post('/import', upload.any(), async (req, res) => {
     const form = new FormData();
     form.append('destino', String(destino));
     form.append('tipoActividadId', String(tipoActividadId));
-    for (const f of req.files) {
-      // /import-tracking solo necesita el nombre base (igual que la importación manual)
-      form.append('files', new Blob([fs.readFileSync(f.path)]), path.basename(nombreDecodificado(f.originalname)));
+    // /import-tracking busca por nombre base y se queda con el PRIMER manifest.json que encuentra.
+    // Por eso se reenvía solo lo que él necesita: el manifest de la raíz (primero), los ficheros
+    // de la raíz y las carpetas de multimedia. Las subcarpetas origen/ y gpx/ se quedan en la copia íntegra.
+    const ruta = (f) => nombreDecodificado(f.originalname).replace(/\\/g, '/').replace(/^\/+/, '');
+    const esParaImportar = (f) => {
+      const r = ruta(f);
+      return !r.includes('/') || /^(fotos|audios|videos)\//.test(r);
+    };
+    const ordenados = req.files
+      .filter(esParaImportar)
+      .sort((a, b) => (ruta(a) === 'manifest.json' ? -1 : ruta(b) === 'manifest.json' ? 1 : 0));
+    for (const f of ordenados) {
+      form.append('files', new Blob([fs.readFileSync(f.path)]), path.basename(ruta(f)));
     }
 
     const respuesta = await fetch(IMPORT_URL, { method: 'POST', body: form });
