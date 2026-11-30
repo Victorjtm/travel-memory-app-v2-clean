@@ -246,4 +246,39 @@ router.post('/import', upload.any(), async (req, res) => {
   }
 });
 
+// ----------------------------------------------------------------------------
+// GET /actividades/:id/extras — datos de AudioPhoto guardados para esa actividad.
+// Si la actividad no viene del puente, responde { disponible: false } y no muestra nada.
+// ----------------------------------------------------------------------------
+router.get('/actividades/:id/extras', (req, res) => {
+  const id = String(req.params.id || '').replace(/[^0-9]/g, '');
+  const carpeta = path.join(EXTRAS_DIR, id);
+  if (!id || !fs.existsSync(carpeta)) {
+    return res.json({ disponible: false });
+  }
+
+  const manifest = leerJsonSeguro(path.join(carpeta, 'manifest.json')) || {};
+  const cronica = leerJsonSeguro(path.join(carpeta, 'cronica_ai.json'));
+  const unificacion = leerJsonSeguro(path.join(carpeta, 'unificacion.json'));
+  const salud = leerJsonSeguro(path.join(carpeta, 'salud.json'));
+
+  const contar = (sub) => {
+    try {
+      return fs.readdirSync(path.join(carpeta, sub)).length;
+    } catch {
+      return 0;
+    }
+  };
+
+  return res.json({
+    disponible: true,
+    nombre: manifest.nombre || null,
+    cronica: cronica || null,
+    comercios: Array.isArray(manifest.comercios) ? manifest.comercios : [],
+    unificacion: unificacion ? { fuentes: unificacion.fuentes || unificacion.origen || null, resumen: unificacion } : null,
+    salud: salud ? { version: salud.version || null, totales: salud.totales || null } : null,
+    ficheros: { fotos: contar('fotos'), audios: contar('audios'), videos: contar('videos') }
+  });
+});
+
 module.exports = router;

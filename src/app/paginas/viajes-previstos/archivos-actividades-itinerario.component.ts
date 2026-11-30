@@ -18,6 +18,8 @@ import { take } from 'rxjs/operators';
 import { ArchivoThumbnailComponent } from '../../componentes/compartidos/archivo-thumbnail/archivo-thumbnail.component';
 import { ArchivoActividadCardComponent } from './componentes/archivo-actividad-card/archivo-actividad-card.component';
 import { TranscripcionModalComponent } from './componentes/transcripcion-modal/transcripcion-modal.component';
+// Panel de datos de AudioPhoto (solo aparece en actividades importadas con el puente)
+import { DatosAudiophotoComponent } from './datos-audiophoto/datos-audiophoto.component';
 
 
 @Component({
@@ -27,6 +29,7 @@ import { TranscripcionModalComponent } from './componentes/transcripcion-modal/t
     CommonModule,
     RouterModule,
     HttpClientModule,
+    DatosAudiophotoComponent,
     FormsModule,
     ArchivoActividadCardComponent,
     TranscripcionModalComponent
