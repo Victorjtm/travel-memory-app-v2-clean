@@ -207,6 +207,26 @@ function corregirFechaViaje({ rutaId, viajeId, itinerarioId, actividadId }) {
   })();
 }
 
+// Travel genera las miniaturas de vídeo en un lote único: si ya hay uno en marcha, el nuevo
+// se salta sin procesar nada. Aquí se reintenta en segundo plano hasta que no quedan pendientes.
+function generarMiniaturasEnSegundoPlano(intentosMax = 6) {
+  const esperar = (ms) => new Promise(r => setTimeout(r, ms));
+  (async () => {
+    for (let intento = 1; intento <= intentosMax; intento++) {
+      try {
+        const r = await fetch('http://127.0.0.1:3000/api/admin/generate-missing-thumbnails', { method: 'POST' });
+        const j = await r.json();
+        const m = /Procesados (\d+) vídeos de un total de (\d+)/.exec(j.mensaje || '');
+        if (!m || Number(m[2]) === 0) return; // no quedan vídeos sin miniatura
+        if (Number(m[1]) === Number(m[2])) return; // todo procesado
+      } catch (e) {
+        console.warn('⚠️ [TravelBridge] Miniaturas (intento ' + intento + '):', e.message);
+      }
+      await esperar(15000);
+    }
+  })();
+}
+
 router.get('/ping', (req, res) => {
   res.json({ success: true, app: 'travel-memory', servicio: 'travel-bridge', version: VERSION });
 });
@@ -311,6 +331,9 @@ router.post('/import', upload.any(), async (req, res) => {
       avisos.push(`No se pudo corregir la fecha: ${e.message}`);
     }
     guardarRegistro(registro);
+
+    // Miniaturas de vídeo en segundo plano (no bloquea la respuesta)
+    generarMiniaturasEnSegundoPlano();
 
     return res.status(201).json({
       success: true,
