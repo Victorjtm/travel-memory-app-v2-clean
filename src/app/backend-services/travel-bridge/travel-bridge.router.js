@@ -20,6 +20,7 @@ const path = require('path');
 const crypto = require('crypto');
 const sqlite3 = require('sqlite3');
 const { adaptar, limpiarGpx, fechasDelTrack, unirSalud, ritmoAHms, aSegundos, aHms, num } = require('./adaptador');
+const exportador = require('./exportador');
 
 const router = express.Router();
 
@@ -392,6 +393,17 @@ router.post('/import', recibirFicheros, async (req, res) => {
       delete registro[rutaId];
       guardarRegistro(registro);
     }
+    // Un paquete que ya viene de Travel (travel_origen.json) no se vuelve a importar
+    const origen = porRuta.get('travel_origen.json');
+    const datosOrigen = origen && leerJsonSeguro(origen.path);
+    if (datosOrigen && datosOrigen.actividadId) {
+      const db = abrirDb();
+      let existe = null;
+      try { existe = await db.get('SELECT id FROM actividades WHERE id = ?', [datosOrigen.actividadId]); } finally { await db.close(); }
+      if (existe) {
+        return res.status(409).json({ success: false, error: 'Esta ruta ya está en Travel', actividadId: datosOrigen.actividadId });
+      }
+    }
     if (registro[rutaId]) {
       return res.status(409).json({ success: false, error: 'Esta ruta ya está en Travel', ...registro[rutaId] });
     }
@@ -560,6 +572,59 @@ router.get('/actividades/:id/extras', (req, res) => {
       .map(f => ({ ruta: f.rel, bytes: f.bytes, url: url(f.rel) })),
     ficheros: { fotos: contar('foto'), audios: contar('audio'), videos: contar('video') }
   });
+});
+
+// ----------------------------------------------------------------------------
+// EXPORTAR A AUDIOPHOTO (solo lectura): inventario y descarga fichero a fichero
+// ----------------------------------------------------------------------------
+const soloNumero = (req, res, next) => {
+  if (!/^\d+$/.test(String(req.params.id || ''))) return res.status(400).json({ success: false, error: 'Identificador no válido' });
+  next();
+};
+
+router.get('/actividades/:id/exportable', soloNumero, async (req, res) => {
+  const db = abrirDb();
+  try {
+    const paq = await exportador.paquete(req.params.id, db);
+    res.json(exportador.resumen(paq));
+  } catch (err) {
+    res.status(err.status || 500).json({ exportable: false, error: err.message });
+  } finally {
+    await db.close();
+  }
+});
+
+router.get('/actividades/:id/paquete', soloNumero, async (req, res) => {
+  const db = abrirDb();
+  try {
+    const paq = await exportador.paquete(req.params.id, db);
+    if (!paq.ficheros) return res.status(409).json({ success: false, error: paq.motivo });
+    res.json({ ...paq, ficheros: paq.ficheros.map(f => ({ n: f.n, ruta: f.ruta, bytes: f.bytes })) });
+  } catch (err) {
+    res.status(err.status || 500).json({ success: false, error: err.message });
+  } finally {
+    await db.close();
+  }
+});
+
+router.get('/actividades/:id/paquete/:n', soloNumero, async (req, res) => {
+  const n = Number(req.params.n);
+  if (!Number.isInteger(n) || n < 0) return res.status(400).json({ success: false, error: 'Número de fichero no válido' });
+  const db = abrirDb();
+  try {
+    const paq = await exportador.paquete(req.params.id, db);
+    if (!paq.ficheros) return res.status(409).json({ success: false, error: paq.motivo });
+    const f = exportador.ficheroDePaquete(paq, n);
+    if (!f) return res.status(404).json({ success: false, error: 'Fichero no encontrado en el paquete' });
+    res.type('application/octet-stream');
+    if (f.buffer) return res.send(f.buffer);
+    res.set('Content-Length', String(f.bytes));
+    fs.createReadStream(f.abs).on('error', () => res.destroy()).pipe(res);
+  } catch (err) {
+    res.status(err.status || 500).json({ success: false, error: err.message });
+  } finally {
+    await db.close();
+  }
 });
 
 module.exports = router;

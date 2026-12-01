@@ -243,6 +243,12 @@
               <span>Guiado</span>
             </button>
 
+            <!-- 4b. Enviar a AudioPhoto (traer la ruta al móvil) -->
+            <button type="button" (click)="enviarAAudioPhoto(actividad.id)" class="drawer-btn" title="Traer esta ruta al móvil con AudioPhoto">
+              <i class="fa-solid fa-mobile-screen"></i>
+              <span>Enviar a AudioPhoto</span>
+            </button>
+
             <!-- 5. Editar Recorrido -->
             <button type="button" (click)="abrirEditorTrack(actividad.id)" class="drawer-btn btn-edit-track" title="Editar trazado y segmentos de ruta">
               <i class="fa-solid fa-pen-ruler"></i>
