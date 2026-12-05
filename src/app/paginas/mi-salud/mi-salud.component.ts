@@ -3,16 +3,17 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { SaludService, HealthActivity, BodyMetric } from '../../servicios/salud.service';
 import { SaludUploadModalComponent } from '../../componentes/salud-upload-modal/salud-upload-modal.component';
+import { EstadisticasActividadComponent } from '../../componentes/estadisticas-actividad/estadisticas-actividad.component';
 
 @Component({
   selector: 'app-mi-salud',
   standalone: true,
-  imports: [CommonModule, FormsModule, SaludUploadModalComponent],
+  imports: [CommonModule, FormsModule, SaludUploadModalComponent, EstadisticasActividadComponent],
   templateUrl: './mi-salud.component.html',
   styleUrls: ['./mi-salud.component.scss']
 })
 export class MiSaludComponent implements OnInit {
-  tabActiva: 'bascula' | 'reloj' = 'bascula';
+  tabActiva: 'bascula' | 'reloj' | 'estadisticas' = 'bascula';
   cargando: boolean = true;
   errorMensaje: string = '';
 

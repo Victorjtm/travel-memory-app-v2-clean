@@ -15,7 +15,8 @@ Hoy se usa sobre todo en PC (corre solo en local). En el futuro se usará desde 
 - `src/app/paginas/viajes-previstos/`: Mis viajes, itinerarios, actividades y archivos.
   - `archivos-actividades-itinerario.component.*`: galería y visor (zoom, giro, mejora, guardar copia / reemplazar).
   - `itinerario/album-libro/`: álbum (portada, hoja de ajustes, paso de páginas, pantalla completa). Componente muy grande.
-- `src/app/componentes/`: `cabecera` (menú; barra inferior en móvil), `mini-mapa-gpx` (mapa en imagen), `reproductor-animado-gpx`.
+- `src/app/componentes/`: `cabecera` (menú; barra inferior en móvil), `mini-mapa-gpx` (mapa en imagen), `reproductor-animado-gpx`, `estadisticas-actividad` y `tarjeta-actividad`.
+- `src/app/backend-services/estadisticas/`: cálculo y API de estadísticas de actividad (solo lectura).
 - `src/app/servicios/`: `video-generator.service.ts` (arma la secuencia), `route-video-generator.service.ts` (vídeo de cada tramo).
 
 ## 4. Criterios de usabilidad acordados
@@ -31,6 +32,10 @@ Hoy se usa sobre todo en PC (corre solo en local). En el futuro se usará desde 
 - `album-inmersivo` (clase en `body`) oculta el menú inferior en móvil mientras el álbum está abierto.
 
 ## 6. Estado
+
+### v1.1.0
+- Estadísticas de actividad (solo lectura, desde el 01-09-2026): `GET /api/estadisticas/resumen?granularidad=dia|semana|mes|anio&fecha=AAAA-MM-DD` (`backend-services/estadisticas/`), pestaña **Estadísticas** en Mi Salud (`componentes/estadisticas-actividad`) y tarjeta "Tu actividad" en Inicio (`componentes/tarjeta-actividad`, no ocupa espacio sin datos). Pasos del reloj (`travel_health_activity`) con prioridad sobre los estimados; km a pie y en transporte por modo.
+- Archivos: recorte de fotos en el visor (proporción libre o fija, asas, gira y voltea con la foto; se guarda como copia o reemplazo).
 
 ### v1.0.0
 - Navegación móvil, nombres y textos claros; retirada la pantalla antigua `/recuerdos`.

@@ -276,6 +276,8 @@ app.use('/api/health', cors(), require('./backend-services/health/health.router'
 
 // PUENTE AUDIOPHOTO → TRAVEL (endpoints nuevos; /import-tracking no se modifica)
 app.use('/api/travel-bridge', cors(), require('./backend-services/travel-bridge/travel-bridge.router'));
+// ESTADÍSTICAS DE ACTIVIDAD (solo lectura, desde 01-09-2026)
+app.use('/api/estadisticas', cors(), require('./backend-services/estadisticas/estadisticas.router'));
 
 // Configurar la base de datos SQLite
 const db = new sqlite3.Database('./viajes.db', (err) => {

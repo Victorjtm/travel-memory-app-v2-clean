@@ -2280,3 +2280,82 @@
     background: rgba(15, 23, 42, 0.55);
   }
 }
+
+/* --- Recorte de foto en el visor --- */
+.visor-archivo {
+  .recorte-capa {
+    position: fixed;
+    z-index: 5;
+    overflow: hidden;
+    touch-action: none;
+  }
+
+  .recorte-caja {
+    position: absolute;
+    box-sizing: border-box;
+    border: 2px solid #ffffff;
+    box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.6);
+    cursor: move;
+    touch-action: none;
+  }
+
+  .recorte-guia {
+    position: absolute;
+    background: rgba(255, 255, 255, 0.45);
+    pointer-events: none;
+    &.v1, &.v2 { top: 0; bottom: 0; width: 1px; }
+    &.h1, &.h2 { left: 0; right: 0; height: 1px; }
+    &.v1 { left: 33.33%; } &.v2 { left: 66.66%; }
+    &.h1 { top: 33.33%; } &.h2 { top: 66.66%; }
+  }
+
+  /* Zona táctil de 44 px con la esquina visible dentro */
+  .recorte-asa {
+    position: absolute;
+    width: 44px;
+    height: 44px;
+    touch-action: none;
+    &::after {
+      content: '';
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      border: 4px solid #ffffff;
+    }
+    &.nw { left: -22px; top: -22px; cursor: nwse-resize; &::after { left: 20px; top: 20px; border-right: 0; border-bottom: 0; } }
+    &.ne { right: -22px; top: -22px; cursor: nesw-resize; &::after { right: 20px; top: 20px; border-left: 0; border-bottom: 0; } }
+    &.sw { left: -22px; bottom: -22px; cursor: nesw-resize; &::after { left: 20px; bottom: 20px; border-right: 0; border-top: 0; } }
+    &.se { right: -22px; bottom: -22px; cursor: nwse-resize; &::after { right: 20px; bottom: 20px; border-left: 0; border-top: 0; } }
+  }
+
+  .panel-recorte {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px 4px;
+  }
+
+  .panel-recorte-proporciones,
+  .panel-recorte-acciones {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .chip-recorte {
+    min-height: 40px;
+    padding: 8px 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    background: rgba(255, 255, 255, 0.1);
+    color: #ffffff;
+    font-size: 0.85rem;
+    font-weight: 700;
+    cursor: pointer;
+
+    &.activo { background: #ffffff; color: #0f172a; }
+    &.principal { background: #0d9488; border-color: #0d9488; }
+    &:disabled { opacity: 0.4; cursor: default; }
+  }
+}

@@ -37,6 +37,13 @@
       <span>Caminatas & Rendimiento (Xiaomi)</span>
       <span class="badge" *ngIf="actividades.length">{{ actividades.length }}</span>
     </button>
+    <button
+      class="tab-link"
+      [class.active]="tabActiva === 'estadisticas'"
+      (click)="tabActiva = 'estadisticas'">
+      <i class="fa-solid fa-chart-column"></i>
+      <span>Estadísticas</span>
+    </button>
   </nav>
 
   <!-- Loading State -->
@@ -44,6 +51,11 @@
     <div class="spinner"></div>
     <p>Cargando métricas de salud...</p>
   </div>
+
+  <!-- PESTAÑA 3: ESTADÍSTICAS DE ACTIVIDAD (desde 01-09-2026) -->
+  <section class="tab-content" *ngIf="tabActiva === 'estadisticas'">
+    <app-estadisticas-actividad></app-estadisticas-actividad>
+  </section>
 
   <!-- PESTAÑA 1: BÁSCULA & COMPOSICIÓN CORPORAL -->
   <section class="tab-content" *ngIf="!cargando && tabActiva === 'bascula'">

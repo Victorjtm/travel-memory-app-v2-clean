@@ -6,11 +6,12 @@ import { HttpClient, HttpEventType } from '@angular/common/http';
 import { timeout, catchError } from 'rxjs/operators';
 import { throwError } from 'rxjs';
 import { environment } from '../../../environments/environment';
+import { TarjetaActividadComponent } from '../../componentes/tarjeta-actividad/tarjeta-actividad.component';
 
 @Component({
   selector: 'app-inicio',
   standalone: true,
-  imports: [RouterModule, CommonModule, FormsModule],
+  imports: [RouterModule, CommonModule, FormsModule, TarjetaActividadComponent],
   templateUrl: './inicio.component.html',
   styleUrls: ['./inicio.component.scss'],
   styles: [`

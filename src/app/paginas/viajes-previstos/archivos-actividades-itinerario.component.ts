@@ -570,6 +570,10 @@ export class ArchivosComponent implements OnInit, OnDestroy {
     this.visorPanY = 0;
     this.punteros.clear();
     this.visorArrastrando = false;
+    this.visorRecorte = { x: 0, y: 0, w: 1, h: 1 };
+    this.modoRecorte = false;
+    this.proporcionRecorte = null;
+    this.cajaRecorte = null;
     if (todo) {
       this.visorBrillo = 100;
       this.visorContraste = 100;
@@ -589,21 +593,235 @@ export class ArchivosComponent implements OnInit, OnDestroy {
   }
 
   zoomVisor(factor: number): void {
+    if (this.modoRecorte) return; // el recuadro se mide sobre la foto entera
     this.fijarZoom(this.visorZoom * factor);
     this.cdr.markForCheck();
   }
 
   rotarVisor(grados: 90 | -90): void {
+    // El recorte está en coordenadas de la foto final: gira con ella.
+    this.transformarRecorte(grados === 90 ? (u, v) => [1 - v, u] : (u, v) => [v, 1 - u]);
     this.visorRotacion += grados;
     this.calcularAjusteGiro();
     this.visorPanX = 0;
     this.visorPanY = 0;
     this.cdr.markForCheck();
+    if (this.modoRecorte) this.programarMedidaRecorte();
   }
 
   espejoVisor(): void {
+    // El volteo es horizontal en la foto original: en la final es vertical si está girada 90°/270°.
+    this.transformarRecorte(this.giroNormalizado % 180 === 0 ? (u, v) => [1 - u, v] : (u, v) => [u, 1 - v]);
     this.visorEspejo = !this.visorEspejo;
     this.cdr.markForCheck();
+    if (this.modoRecorte) this.programarMedidaRecorte();
+  }
+
+  /** Mide la foto ya colocada (y otra vez tras la animación del giro, si la hay). */
+  private programarMedidaRecorte(): void {
+    requestAnimationFrame(() => this.medirCajaRecorte());
+    setTimeout(() => this.medirCajaRecorte(), 350);
+  }
+
+  // ─── Recorte ──────────────────────────────────────────────────────────────
+  /** Recorte en coordenadas 0–1 de la foto ya girada y volteada (como se ve y como se guarda). */
+  visorRecorte = { x: 0, y: 0, w: 1, h: 1 };
+  modoRecorte = false;
+  /** Proporción ancho/alto en píxeles (null = libre). */
+  proporcionRecorte: number | null = null;
+  /** Posición en pantalla de la foto completa mientras se recorta. */
+  cajaRecorte: { left: number; top: number; width: number; height: number } | null = null;
+  readonly proporcionesRecorte: { nombre: string; valor: number | null }[] = [
+    { nombre: 'Libre', valor: null },
+    { nombre: '1:1', valor: 1 },
+    { nombre: '4:3', valor: 4 / 3 },
+    { nombre: '3:4', valor: 3 / 4 },
+    { nombre: '16:9', valor: 16 / 9 },
+  ];
+  private arrastreRecorte: { modo: string; px: number; py: number; inicio: { x: number; y: number; w: number; h: number } } | null = null;
+  private readonly RECORTE_MIN = 0.05;
+
+  get hayRecorte(): boolean {
+    const r = this.visorRecorte;
+    return r.x > 0.001 || r.y > 0.001 || r.w < 0.999 || r.h < 0.999;
+  }
+
+  private get giroNormalizado(): number {
+    return ((this.visorRotacion % 360) + 360) % 360;
+  }
+
+  private transformarRecorte(fn: (u: number, v: number) => [number, number]): void {
+    if (!this.hayRecorte) return;
+    const r = this.visorRecorte;
+    const [a1, b1] = fn(r.x, r.y);
+    const [a2, b2] = fn(r.x + r.w, r.y + r.h);
+    this.visorRecorte = { x: Math.min(a1, a2), y: Math.min(b1, b2), w: Math.abs(a2 - a1), h: Math.abs(b2 - b1) };
+  }
+
+  /** Recorte visto en la imagen sin transformar (para clip-path, que va antes del giro). */
+  get clipRecorte(): string {
+    if (this.modoRecorte || this.comparandoOriginal || !this.hayRecorte) return 'none';
+    const rot = this.giroNormalizado;
+    const aLocal = (u: number, v: number): [number, number] => {
+      let a: number, b: number;
+      if (rot === 90) { a = v; b = 1 - u; }
+      else if (rot === 180) { a = 1 - u; b = 1 - v; }
+      else if (rot === 270) { a = 1 - v; b = u; }
+      else { a = u; b = v; }
+      return [this.visorEspejo ? 1 - a : a, b];
+    };
+    const r = this.visorRecorte;
+    const [a1, b1] = aLocal(r.x, r.y);
+    const [a2, b2] = aLocal(r.x + r.w, r.y + r.h);
+    // La foto va con object-fit: contain; el inset se mide sobre la caja del <img>, no sobre la foto.
+    const c = this.contenidoImg();
+    if (!c) return 'none';
+    const px = (n: number) => `${n.toFixed(1)}px`;
+    const izq = c.ox + Math.min(a1, a2) * c.dw, der = c.ox + Math.max(a1, a2) * c.dw;
+    const arr = c.oy + Math.min(b1, b2) * c.dh, aba = c.oy + Math.max(b1, b2) * c.dh;
+    return `inset(${px(arr)} ${px(c.cw - der)} ${px(c.ch - aba)} ${px(izq)})`;
+  }
+
+  private observadorImg: ResizeObserver | null = null;
+  private imgObservada: HTMLImageElement | null = null;
+
+  /** Si la caja de la foto cambia de tamaño (barras que aparecen, ventana), se recalcula el recorte. */
+  private vigilarTamanoImg(img: HTMLImageElement): void {
+    if (this.imgObservada === img || typeof ResizeObserver === 'undefined') return;
+    this.observadorImg?.disconnect();
+    this.imgObservada = img;
+    this.observadorImg = new ResizeObserver(() => {
+      this.medirCajaRecorte();
+      this.cdr.detectChanges();
+    });
+    this.observadorImg.observe(img);
+  }
+
+  /** Zona que ocupa la foto dentro de la caja del <img> (sin transformar). */
+  private contenidoImg(): { cw: number; ch: number; dw: number; dh: number; ox: number; oy: number } | null {
+    const img = document.querySelector('.visor-media.es-foto img') as HTMLImageElement | null;
+    if (!img || !img.naturalWidth || !img.offsetWidth) return null;
+    this.vigilarTamanoImg(img);
+    const cw = img.offsetWidth, ch = img.offsetHeight;
+    const f = Math.min(cw / img.naturalWidth, ch / img.naturalHeight);
+    const dw = img.naturalWidth * f, dh = img.naturalHeight * f;
+    return { cw, ch, dw, dh, ox: (cw - dw) / 2, oy: (ch - dh) / 2 };
+  }
+
+  alternarRecorte(): void {
+    if (this.modoRecorte) {
+      this.terminarRecorte();
+      return;
+    }
+    this.panelMejoraAbierto = false;
+    this.fijarZoom(1);
+    this.visorPanX = 0;
+    this.visorPanY = 0;
+    this.modoRecorte = true;
+    this.cdr.detectChanges();
+    this.programarMedidaRecorte();
+  }
+
+  /** "Listo": sale del recorte y muestra el panel para guardar. */
+  aceptarRecorte(): void {
+    this.terminarRecorte();
+    if (this.hayCambiosGuardables) this.panelMejoraAbierto = true;
+  }
+
+  terminarRecorte(): void {
+    this.modoRecorte = false;
+    this.cajaRecorte = null;
+    this.arrastreRecorte = null;
+    this.cdr.markForCheck();
+  }
+
+  quitarRecorte(): void {
+    this.visorRecorte = { x: 0, y: 0, w: 1, h: 1 };
+    this.proporcionRecorte = null;
+    this.cdr.markForCheck();
+  }
+
+  @HostListener('window:resize')
+  medirCajaRecorte(): void {
+    if (!this.modoRecorte) return;
+    const img = document.querySelector('.visor-media.es-foto img') as HTMLImageElement | null;
+    const c = this.contenidoImg();
+    if (!img || !c) return;
+    // Centro de la caja girada + tamaño de la foto visible (girada si toca)
+    const r = img.getBoundingClientRect();
+    const vertical = this.giroNormalizado % 180 !== 0;
+    const s = this.visorZoom * this.visorAjusteGiro;
+    const width = (vertical ? c.dh : c.dw) * s;
+    const height = (vertical ? c.dw : c.dh) * s;
+    this.cajaRecorte = {
+      left: r.left + r.width / 2 - width / 2,
+      top: r.top + r.height / 2 - height / 2,
+      width,
+      height,
+    };
+    this.cdr.markForCheck();
+  }
+
+  /** Relación entre una unidad horizontal y una vertical del recorte, para mantener la proporción en píxeles. */
+  private factorProporcion(p: number): number {
+    const c = this.cajaRecorte;
+    return c && c.height > 0 ? c.width / (c.height * p) : 1 / p;
+  }
+
+  elegirProporcion(p: number | null): void {
+    this.proporcionRecorte = p;
+    if (p) {
+      // El mayor recuadro centrado con esa proporción
+      const k = this.factorProporcion(p);
+      let w = 1, h = k;
+      if (h > 1) { h = 1; w = 1 / k; }
+      this.visorRecorte = { x: (1 - w) / 2, y: (1 - h) / 2, w, h };
+    }
+    this.cdr.markForCheck();
+  }
+
+  iniciarRecorte(ev: PointerEvent, modo: string): void {
+    ev.stopPropagation();
+    ev.preventDefault();
+    (ev.currentTarget as HTMLElement).setPointerCapture?.(ev.pointerId);
+    this.arrastreRecorte = { modo, px: ev.clientX, py: ev.clientY, inicio: { ...this.visorRecorte } };
+  }
+
+  moverRecorte(ev: PointerEvent): void {
+    const a = this.arrastreRecorte;
+    const c = this.cajaRecorte;
+    if (!a || !c) return;
+    ev.preventDefault();
+    const dx = (ev.clientX - a.px) / c.width;
+    const dy = (ev.clientY - a.py) / c.height;
+    const s = a.inicio;
+    const lim = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
+
+    if (a.modo === 'mover') {
+      this.visorRecorte = { ...s, x: lim(s.x + dx, 0, 1 - s.w), y: lim(s.y + dy, 0, 1 - s.h) };
+    } else {
+      let izq = s.x, der = s.x + s.w, arr = s.y, aba = s.y + s.h;
+      if (a.modo.includes('w')) izq = lim(s.x + dx, 0, der - this.RECORTE_MIN);
+      if (a.modo.includes('e')) der = lim(der + dx, izq + this.RECORTE_MIN, 1);
+      if (a.modo.includes('n')) arr = lim(s.y + dy, 0, aba - this.RECORTE_MIN);
+      if (a.modo.includes('s')) aba = lim(aba + dy, arr + this.RECORTE_MIN, 1);
+      if (this.proporcionRecorte) {
+        // El ancho manda; el alto sale de la proporción, anclado al lado contrario
+        const k = this.factorProporcion(this.proporcionRecorte);
+        let w = der - izq;
+        const espacio = a.modo.includes('n') ? aba : 1 - arr;
+        if (w * k > espacio) w = espacio / k;
+        const h = w * k;
+        if (a.modo.includes('w')) izq = der - w; else der = izq + w;
+        if (a.modo.includes('n')) arr = aba - h; else aba = arr + h;
+      }
+      this.visorRecorte = { x: izq, y: arr, w: der - izq, h: aba - arr };
+    }
+    this.cdr.markForCheck();
+  }
+
+  soltarRecorte(): void {
+    this.arrastreRecorte = null;
   }
 
   alternarPanelMejora(): void {
@@ -636,7 +854,7 @@ export class ArchivosComponent implements OnInit, OnDestroy {
 
   /** Hay algo que guardar: ajustes de color, giro o volteo. */
   get hayCambiosGuardables(): boolean {
-    return this.hayAjustesDeMejora || (this.visorRotacion % 360 !== 0) || this.visorEspejo;
+    return this.hayAjustesDeMejora || (this.visorRotacion % 360 !== 0) || this.visorEspejo || this.hayRecorte;
   }
 
   /** La foto ya fue reemplazada antes y el servidor conserva el original. */
@@ -711,8 +929,19 @@ export class ArchivosComponent implements OnInit, OnDestroy {
       ctx.putImageData(img, 0, 0);
     }
 
+    let salida = canvas;
+    if (this.hayRecorte) {
+      const r = this.visorRecorte;
+      const sx = Math.round(r.x * w), sy = Math.round(r.y * h);
+      const sw = Math.max(1, Math.round(r.w * w)), sh = Math.max(1, Math.round(r.h * h));
+      salida = document.createElement('canvas');
+      salida.width = sw;
+      salida.height = sh;
+      salida.getContext('2d')!.drawImage(canvas, sx, sy, sw, sh, 0, 0, sw, sh);
+    }
+
     return await new Promise<Blob>((ok, fallo) =>
-      canvas.toBlob(bl => (bl ? ok(bl) : fallo(new Error('No se pudo crear la imagen'))), 'image/jpeg', 0.92)
+      salida.toBlob(bl => (bl ? ok(bl) : fallo(new Error('No se pudo crear la imagen'))), 'image/jpeg', 0.92)
     );
   }
 
@@ -931,6 +1160,10 @@ export class ArchivosComponent implements OnInit, OnDestroy {
   @HostListener('document:keydown', ['$event'])
   onTeclaVisor(ev: KeyboardEvent): void {
     if (!this.archivoSeleccionado) return;
+    if (this.modoRecorte) {
+      if (ev.key === 'Escape' || ev.key === 'Enter') this.aceptarRecorte();
+      return;
+    }
     if (ev.key === 'Escape') this.cerrarModal();
     else if (ev.key === 'ArrowRight') this.navegarVisor(1);
     else if (ev.key === 'ArrowLeft') this.navegarVisor(-1);
@@ -1141,6 +1374,7 @@ export class ArchivosComponent implements OnInit, OnDestroy {
 
 
   ngOnDestroy(): void {
+    this.observadorImg?.disconnect();
     if (this.eventSourceIA) {
       this.eventSourceIA.close();
       this.eventSourceIA = null;

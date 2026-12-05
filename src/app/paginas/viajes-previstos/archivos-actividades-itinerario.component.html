@@ -345,9 +345,9 @@
       (dblclick)="esFotoVisor && onDobleClicVisor($event)">
       <img *ngIf="esFotoVisor"
         [src]="getFileUrl(archivoSeleccionado)" [alt]="archivoSeleccionado.descripcion || archivoSeleccionado.nombreArchivo"
-        [style.transform]="transformImagen" [style.filter]="filtroImagenVisible"
+        [style.transform]="transformImagen" [style.filter]="filtroImagenVisible" [style.clip-path]="clipRecorte"
         draggable="false" (dragstart)="$event.preventDefault()"
-        (error)="onImgError($event)">
+        (load)="medirCajaRecorte()" (error)="onImgError($event)">
 
       <video *ngIf="archivoSeleccionado.tipo === 'video'" controls autoplay playsinline
         [src]="getFileUrl(archivoSeleccionado)"></video>
@@ -355,6 +355,25 @@
       <div class="visor-audio" *ngIf="archivoSeleccionado.tipo === 'audio'">
         <i class="fa-solid fa-microphone-lines"></i>
         <audio controls autoplay [src]="getFileUrl(archivoSeleccionado)"></audio>
+      </div>
+    </div>
+
+    <!-- Recorte: recuadro sobre la foto entera, arrastrable y con esquinas -->
+    <div class="recorte-capa" *ngIf="modoRecorte && cajaRecorte"
+      [style.left.px]="cajaRecorte.left" [style.top.px]="cajaRecorte.top"
+      [style.width.px]="cajaRecorte.width" [style.height.px]="cajaRecorte.height"
+      (click)="$event.stopPropagation()" (touchstart)="$event.stopPropagation()" (touchend)="$event.stopPropagation()"
+      (pointermove)="moverRecorte($event)" (pointerup)="soltarRecorte()" (pointercancel)="soltarRecorte()">
+      <div class="recorte-caja" role="slider" aria-label="Zona de recorte (arrastra para mover)"
+        [style.left.%]="visorRecorte.x * 100" [style.top.%]="visorRecorte.y * 100"
+        [style.width.%]="visorRecorte.w * 100" [style.height.%]="visorRecorte.h * 100"
+        (pointerdown)="iniciarRecorte($event, 'mover')">
+        <span class="recorte-guia v1"></span><span class="recorte-guia v2"></span>
+        <span class="recorte-guia h1"></span><span class="recorte-guia h2"></span>
+        <span class="recorte-asa nw" (pointerdown)="iniciarRecorte($event, 'nw')" aria-label="Esquina superior izquierda"></span>
+        <span class="recorte-asa ne" (pointerdown)="iniciarRecorte($event, 'ne')" aria-label="Esquina superior derecha"></span>
+        <span class="recorte-asa sw" (pointerdown)="iniciarRecorte($event, 'sw')" aria-label="Esquina inferior izquierda"></span>
+        <span class="recorte-asa se" (pointerdown)="iniciarRecorte($event, 'se')" aria-label="Esquina inferior derecha"></span>
       </div>
     </div>
 
@@ -410,6 +429,21 @@
         <p class="aviso-mejora">Sin guardar, los ajustes solo cambian cómo la ves.</p>
       </div>
 
+      <div class="panel-recorte" *ngIf="modoRecorte">
+        <div class="panel-recorte-proporciones" role="group" aria-label="Proporción del recorte">
+          <button type="button" *ngFor="let p of proporcionesRecorte" class="chip-recorte"
+            [class.activo]="proporcionRecorte === p.valor" (click)="elegirProporcion(p.valor)">{{ p.nombre }}</button>
+        </div>
+        <div class="panel-recorte-acciones">
+          <button type="button" class="chip-recorte" (click)="quitarRecorte()" [disabled]="!hayRecorte">
+            <i class="fa-solid fa-rotate-left"></i> Quitar recorte
+          </button>
+          <button type="button" class="chip-recorte principal" (click)="aceptarRecorte()">
+            <i class="fa-solid fa-check"></i> Listo
+          </button>
+        </div>
+      </div>
+
       <div class="aviso-visor" *ngIf="avisoVisor" [class.error]="avisoVisorError" role="status">{{ avisoVisor }}</div>
 
       <div class="barra-herramientas">
@@ -420,6 +454,7 @@
         <button type="button" class="herr-btn" (click)="rotarVisor(-90)" title="Girar a la izquierda" aria-label="Girar a la izquierda"><i class="fa-solid fa-rotate-left"></i></button>
         <button type="button" class="herr-btn" (click)="rotarVisor(90)" title="Girar a la derecha (R)" aria-label="Girar a la derecha"><i class="fa-solid fa-rotate-right"></i></button>
         <button type="button" class="herr-btn" (click)="espejoVisor()" [class.activo]="visorEspejo" title="Voltear" aria-label="Voltear"><i class="fa-solid fa-left-right"></i></button>
+        <button type="button" class="herr-btn" (click)="alternarRecorte()" [class.activo]="modoRecorte || hayRecorte" title="Recortar" aria-label="Recortar"><i class="fa-solid fa-crop-simple"></i></button>
         <span class="herr-sep"></span>
         <button type="button" class="herr-btn herr-texto" (click)="alternarPanelMejora()" [class.activo]="panelMejoraAbierto || hayAjustesDeMejora" aria-label="Mejorar foto"><i class="fa-solid fa-sliders"></i><span>Mejorar</span><span class="punto-cambios" *ngIf="hayCambiosGuardables && !panelMejoraAbierto" aria-label="Hay cambios sin guardar"></span></button>
         <button type="button" class="herr-btn" (click)="resetVisor(false)" title="Volver a la vista inicial (0)" aria-label="Restablecer vista"><i class="fa-solid fa-expand"></i></button>
